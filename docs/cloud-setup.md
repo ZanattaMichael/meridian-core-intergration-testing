@@ -46,7 +46,7 @@ Set `CreateOidcProvider=false` if the account already has `token.actions.githubu
 | The stack makes | Limits |
 |---|---|
 | GitHub's OIDC provider | |
-| Role `meridian-e2e` | assumable only by `repo:ZanattaMichael/meridian-core-intergration-testing:environment:cloud-e2e`; one region; `t3.micro`/`t2.micro` only; no Elastic IPs, internet or NAT gateways; S3 only `mer-e2e-*`; CloudFormation only `aws-cloudformation-*` stacks |
+| Role `meridian-e2e` | assumable only by `repo:ZanattaMichael@25074548/meridian-core-intergration-testing@1513319276:environment:cloud-e2e` (the subject GitHub signs for this repository: owner and repository with their ids); one region; `t3.micro`/`t2.micro` only; no Elastic IPs, internet or NAT gateways; S3 only `mer-e2e-*`; CloudFormation only `aws-cloudformation-*` stacks |
 | Budget `meridian-e2e` | US$5 a month, email at 50%, 80%, 100% forecast |
 
 ## Azure
@@ -61,7 +61,7 @@ meridian-core-intergration-testing/cloud/azure/bootstrap.sh <subscription-id> ea
 | The script makes | Limits |
 |---|---|
 | Resource group `meridian-e2e` | everything the suite makes goes here |
-| App registration `meridian-e2e` with one federated credential | subject `repo:ZanattaMichael/meridian-core-intergration-testing:environment:cloud-e2e`; no client secret |
+| App registration `meridian-e2e` with one federated credential | subject `repo:ZanattaMichael@25074548/meridian-core-intergration-testing@1513319276:environment:cloud-e2e`; no client secret |
 | Contributor on the group | nothing outside it |
 | Providers Network, Storage, Compute registered | the identity cannot register them itself |
 | Budget on the group | US$5 a month; add the alert email in the portal |
@@ -90,5 +90,5 @@ Then **Billing → Budgets & alerts → Create budget**: scope the project, US$5
 |---|---|
 | credentials workflow, all `ok` | ready |
 | `skipped: secrets not set: ...` | add the named secrets to `cloud-e2e` |
-| `identity` FAIL | the federation subject does not match: check the environment name and repository |
+| `identity` FAIL, or `AADSTS700213` | the federation subject does not match the one GitHub signs, which the error names: re-run the bootstrap, or set the credential's subject to it |
 | a permission or API FAIL | rerun the bootstrap, or grant what the detail names |

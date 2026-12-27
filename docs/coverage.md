@@ -14,7 +14,7 @@ notice.
 | cloud-init | local: an Ubuntu 24.04 cloud image booted in QEMU | PostgreSQL, the probe, on first boot | `cloud-init schema` on plan; the boot reports no error and the probe's `check` passed | ready; not a lab cell (a lifecycle case refuses a target that cannot destroy) |
 | cloudformation | cloud: AWS free and compute | VPC, subnet, security group, S3; + a `t3.micro` VM | outputs, no drift, destroy, sweep | waits on accounts |
 | docker | local (Compose) | PostgreSQL, the probe | the probe's `check` as the healthcheck; the apply waits for healthy | ready (passed locally) |
-| dsc | local (Windows runner): DSC v2 through DscPipelineRunner, DSC v3 | an environment variable, registry values | provision, no drift, destroy | v3 passes; v2 destroy of a registry value fails, a known failure ([#412](https://github.com/ZanattaMichael/meridian-core/issues/412)); a cloud Windows VM is next ([roadmap](roadmap.md)) |
+| dsc | local (Windows runner): DSC v2 through DscPipelineRunner, DSC v3; cloud: DSC v3 on a Windows Server 2025 VM on AWS, over a PowerShell session on SSH | an environment variable, registry values | provision, no drift, destroy | local: v3 passes, v2 destroy of a registry value fails, a known failure ([#412](https://github.com/ZanattaMichael/meridian-core/issues/412)); cloud: waits on accounts |
 | helm | local (kind) | PostgreSQL, the probe, as one release | the probe's `check` as the readiness probe; the release waits | ready |
 | kubernetes | local (kind) | PostgreSQL, two probes, the check Job | the Job inside the apply (dependsOn waves) | ready; drift on the Secret is a known failure ([#407](https://github.com/ZanattaMichael/meridian-core/issues/407)) |
 | opentofu | cloud: all three free tiers | the free set | outputs, no drift, destroy, sweep | waits on accounts |
@@ -30,7 +30,6 @@ notice.
 
 | What | Why | Next |
 |---|---|---|
-| DSC on a cloud Windows VM | runs on the Windows runner only | AWS `t3.micro` Windows (free tier) over EC2 Instance Connect, once chosen |
 | Salt, Puppet, OpenVox, Chef on cloud VMs | the VMs have no internet to install the agents | packages copied over the tunnel, or an image with them (Packer) |
-| Remote DSC (WinRM, SSH) | untested in meridian-core too | after the Windows VM |
+| Remote DSC over WinRM, and DSC v2 remotely | DscPipelineRunner's SSH target takes DSC v3 only; WinRM is not reachable through EC2 Instance Connect (ports 22 and 3389 only) | a WinRM route, if wanted |
 | Managed databases, managed Kubernetes | see the [roadmap](roadmap.md) | |

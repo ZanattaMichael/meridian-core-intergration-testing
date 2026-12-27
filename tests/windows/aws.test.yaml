@@ -1,0 +1,31 @@
+# DSC on a targeted Windows VM on AWS: the VM, then Ansible hands it the
+# tools over SSH, then DSC v3 applies a registry value over a PowerShell
+# session on SSH. All through the EC2 Instance Connect Endpoint.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: aws-windows
+spec:
+  documents:
+    - ../../environments/windows/aws-vm.yaml
+    - ../../environments/windows/aws-configure.yaml
+  cases:
+    # Offline: the two ResourceSets wait for the VM's address.
+    - name: "compile: aws windows documents"
+      expect:
+        aws-windows-vm: {outcome: compiled}
+        aws_windows_tools: {outcome: deferred}
+        aws_windows_dsc: {outcome: deferred}
+
+    - name: "windows: dsc over ssh"
+      run: lifecycle
+      select: cell=windows
+      phases:
+        verify: {drift: none}
+      timeout: 60m
+      expect:
+        aws-windows-vm: {outcome: applied}
+        aws_windows_tools: {outcome: applied}
+        aws_windows_dsc: {outcome: applied}
+      assert:
+        - stages['aws-windows-vm'].outputs.private_address != ''

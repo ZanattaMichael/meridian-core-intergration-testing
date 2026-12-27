@@ -18,6 +18,10 @@ Parameters:
   Environment:
     Type: String
     Default: cloud-e2e
+  RepositoryIds:
+    Type: String
+    Default: ZanattaMichael@25074548/meridian-core-intergration-testing@1513319276
+    Description: OWNER@ID/NAME@ID, the form GitHub puts in this repository's token subject
   CreateOidcProvider:
     Type: String
     AllowedValues: ["true", "false"]
@@ -56,7 +60,9 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${Repository}:environment:${Environment}
+                token.actions.githubusercontent.com:sub:
+                  - !Sub repo:${RepositoryIds}:environment:${Environment}
+                  - !Sub repo:${Repository}:environment:${Environment}
       Policies:
         - PolicyName: meridian-e2e
           PolicyDocument:

@@ -2,8 +2,7 @@
 
 | Phase | What | Waits on |
 |---|---|---|
-| 1 (this) | Every target live: CM tools, DSC, containers, Helm, Packer, cloud-init and Pulumi on the runners; the IaC targets on the free tiers; VMs weekly with Ansible over a private route on AWS and Google Cloud ([coverage](coverage.md)) | the owner's cloud setup ([cloud setup](cloud-setup.md)) |
-| 2 | DSC on a cloud Windows VM (AWS `t3.micro` Windows, free tier), Meridian run on the VM over EC2 Instance Connect | |
+| 1 (this) | Every target live: CM tools, DSC, containers, Helm, Packer, cloud-init and Pulumi on the runners; the IaC targets on the free tiers; VMs weekly with Ansible (AWS and Google Cloud over a private route, Azure over a public address open to the job only); DSC v3 on a Windows VM on AWS over SSH ([coverage](coverage.md)) | the owner's cloud setup ([cloud setup](cloud-setup.md)) |
 | 2 | The other CM tools on cloud VMs | packages copied over the tunnel, or a Packer-built image |
 | 3 | Managed databases on free offers (RDS `db.t4g.micro` 12 months, Azure SQL Database free offer) used by the probe | Meridian types or native types for them, and sweep deletes for them |
 | 3 | Managed Kubernetes (GKE zonal cluster: control plane free for one; AKS free tier control plane) with Helm | budget for nodes |

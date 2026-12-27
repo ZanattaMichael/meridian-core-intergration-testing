@@ -13,8 +13,11 @@ set -euo pipefail
 sub="${1:?usage: bootstrap.sh SUBSCRIPTION_ID [LOCATION] [BUDGET_EMAIL]}"
 location="${2:-eastus}"
 email="${3:-}"
-repo="ZanattaMichael/meridian-core-intergration-testing"
 environment="cloud-e2e"
+# GitHub signs this repository's tokens with the owner's and repository's
+# numeric ids in the subject (repo:OWNER@ID/NAME@ID:...). Azure matches the
+# subject exactly, so the federation names that form.
+subject="${E2E_OIDC_SUBJECT:-repo:ZanattaMichael@25074548/meridian-core-intergration-testing@1513319276:environment:$environment}"
 rg="meridian-e2e"
 budget_usd=5
 
@@ -34,14 +37,17 @@ if [ -z "$app_id" ]; then
 fi
 az ad sp show --id "$app_id" -o none 2>/dev/null || az ad sp create --id "$app_id" -o none
 
+credential="{
+  \"name\": \"github-cloud-e2e\",
+  \"issuer\": \"https://token.actions.githubusercontent.com\",
+  \"subject\": \"$subject\",
+  \"audiences\": [\"api://AzureADTokenExchange\"]
+}"
 existing="$(az ad app federated-credential list --id "$app_id" --query "[?name=='github-cloud-e2e'].name" -o tsv)"
 if [ -z "$existing" ]; then
-  az ad app federated-credential create --id "$app_id" --parameters "{
-    \"name\": \"github-cloud-e2e\",
-    \"issuer\": \"https://token.actions.githubusercontent.com\",
-    \"subject\": \"repo:$repo:environment:$environment\",
-    \"audiences\": [\"api://AzureADTokenExchange\"]
-  }" -o none
+  az ad app federated-credential create --id "$app_id" --parameters "$credential" -o none
+else
+  az ad app federated-credential update --id "$app_id" --federated-credential-id github-cloud-e2e --parameters "$credential" -o none
 fi
 
 az role assignment create --assignee "$app_id" --role Contributor --scope "$rg_id" -o none 2>/dev/null || true

@@ -16,6 +16,7 @@ The run then sweeps its own state, and the workflow sweeps the cloud by tag.
 | local | `labs/local/kubernetes.lab.yaml` | kind on the runner | kubernetes, helm | PostgreSQL, two probes, the check Job; the same as one Helm release | every pull request, nightly |
 | local | `labs/local/host-<tool>.lab.yaml` | the runner (Ubuntu) | ansible, salt, puppet, openvox, chef | PostgreSQL, the probe as a systemd service, its check | every pull request, nightly |
 | local | `labs/local/host-dsc.lab.yaml` | the runner (Windows) | dsc (v2, v3) | an environment variable, registry values | every pull request, nightly |
+| windows | `labs/windows/aws.lab.yaml` | AWS | terraform, then ansible, then dsc (v3, SSH) | a Windows Server 2025 `t3.micro` with no public address; Ansible copies PowerShell 7, `dsc` and the modules over EC2 Instance Connect; DSC applies a registry value over a PowerShell session on SSH | Sundays (`latest`), on demand |
 | local | `labs/local/containers-<tool>.lab.yaml` | the runner | docker, podman | PostgreSQL and the probe by Compose and Quadlet | every pull request, nightly |
 | local | `labs/local/pulumi.lab.yaml` | the runner | pulumi | the random provider, file backend | every pull request, nightly |
 | local | `hosts.yml` jobs `packer`, `cloud-init` | the runner, QEMU | packer, cloud-init | an image of the probe proved in the build; the probe on an Ubuntu cloud image's first boot | every pull request, nightly |

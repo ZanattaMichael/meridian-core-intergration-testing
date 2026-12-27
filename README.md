@@ -24,9 +24,10 @@ when meridian-core asks for a version to be tested.
 | Path | Holds |
 |---|---|
 | `environments/<cloud>/` | Meridian documents, one per cloud, target and tier |
+| `environments/windows/` | The Windows VM on AWS and the Ansible + DSC documents that configure it |
 | `environments/{hosts,containers,kubernetes,local}/` | Documents that run on the runner: CM tools and DSC, Docker, Podman, Packer, Helm, Kubernetes, Pulumi, cloud-init |
 | `tests/<group>/` | `Test` files: an offline compile case, and a lifecycle (or plan) case per target |
-| `labs/<tier>/` | `Lab` files the workflows run: `free`, `compute`, `local` |
+| `labs/<tier>/` | `Lab` files the workflows run: `free`, `compute`, `windows`, `local` |
 | `probe/` | The probe application (Rust) and its container image |
 | `schemas/` | The probe's result schema, `meridian-probe/v1` |
 | `cloud/` | One-time setup for each cloud: OIDC federation, scoped roles, budgets |

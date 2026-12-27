@@ -1,0 +1,10 @@
+# DSC on a Windows VM on AWS (t3.micro, free-tier eligible). Weekly with the
+# compute tier, or on demand.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: aws-windows
+spec:
+  environments: [../../tests/windows/aws.test.yaml]
+  concurrency: 1
+  expiry: 2h
