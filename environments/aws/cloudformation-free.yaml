@@ -8,6 +8,7 @@ metadata:
     cloud: aws
     target: cloudformation
     tier: free
+    cell: cloudformation
 spec:
   target: cloudformation
   resources:

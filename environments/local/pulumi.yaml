@@ -1,0 +1,37 @@
+# Pulumi with no cloud: the random provider and a file backend on the runner.
+# The full lifecycle against the real `pulumi`, every day, before the cloud
+# accounts exist; the cloud cells (labs/free/aws and azure) use the same target.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: local-pulumi
+  labels:
+    cloud: local
+    target: pulumi
+spec:
+  target: pulumi
+  resources:
+    - id: stack
+      type: stack
+      params:
+        name: "e2e-${{ replace(meridian.run.id, '.', '-') }}"
+
+    - id: pet
+      type: random:index:RandomPet
+      params:
+        prefix: mer
+        length: 2
+
+    - id: password
+      type: random:index:RandomPassword
+      params:
+        length: 24
+        special: false
+      dependsOn:
+        - resource: pet
+
+  outputs:
+    - name: pet_name
+      value: ${pet.id}
+    - name: password
+      value: ${password.result}

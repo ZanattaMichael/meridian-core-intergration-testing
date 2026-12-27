@@ -8,6 +8,7 @@ metadata:
     cloud: gcp
     target: opentofu
     tier: free
+    cell: opentofu
 spec:
   target: opentofu
   settings:

@@ -16,6 +16,10 @@ pub struct CheckArgs {
     pub junit: Option<String>,
     /// Write the report as JSON here.
     pub out: Option<String>,
+    /// Create this file only when the check passes, so a configuration
+    /// management `exec` with `creates:` runs the check until it has passed
+    /// once and then reports no change.
+    pub pass_marker: Option<String>,
 }
 
 /// What the check came to: the report, if one came back, and the problems.

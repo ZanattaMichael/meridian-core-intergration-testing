@@ -17,7 +17,15 @@ import sys
 
 
 def main() -> int:
-    result = json.load(open(sys.argv[1]))
+    try:
+        result = json.load(open(sys.argv[1]))
+    except (OSError, ValueError) as e:
+        # The lab did not run (a bad document, a missing tool): never a pass.
+        print(f"::error title=lab result::{sys.argv[1]}: no result from meridian lab run ({e})")
+        return 1
+    if not result.get("cells"):
+        print(f"::error title=lab result::{sys.argv[1]}: the lab ran no cell")
+        return 1
     known_path = sys.argv[2] if len(sys.argv) > 2 else "known-failures.json"
     try:
         known = json.load(open(known_path)).get("knownFailures", [])

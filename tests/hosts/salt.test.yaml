@@ -1,0 +1,20 @@
+# salt configures the probe application and PostgreSQL on the runner's own
+# machine, then destroys what it made.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: host-salt
+spec:
+  documents: ../../environments/hosts/salt.yaml
+  cases:
+    - name: "compile: salt host"
+      expect:
+        host_salt: {outcome: compiled}
+
+    - name: "local: salt host"
+      run: lifecycle
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        host_salt: {outcome: applied}

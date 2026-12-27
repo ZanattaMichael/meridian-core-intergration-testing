@@ -4,6 +4,6 @@ kind: Lab
 metadata:
   name: local-kubernetes
 spec:
-  environments: [../../tests/kubernetes/probe.test.yaml]
+  environments: [../../tests/kubernetes/probe.test.yaml, ../../tests/kubernetes/helm.test.yaml]
   concurrency: 1
   expiry: 1h

@@ -1,0 +1,22 @@
+# Pulumi on the runner, with the random provider: provision, a second plan
+# that changes nothing, destroy.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: local-pulumi
+spec:
+  documents: ../../environments/local/pulumi.yaml
+  cases:
+    - name: "compile: pulumi"
+      expect:
+        local-pulumi: {outcome: compiled}
+
+    - name: "local: pulumi random"
+      run: lifecycle
+      phases:
+        verify: {drift: none}
+      timeout: 15m
+      expect:
+        local-pulumi: {outcome: applied}
+      assert:
+        - stages['local-pulumi'].outputs.pet_name != ''

@@ -1,0 +1,9 @@
+# podman on the runner itself: costs nothing.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: local-containers-podman
+spec:
+  environments: [../../tests/containers/podman.test.yaml]
+  concurrency: 1
+  expiry: 1h

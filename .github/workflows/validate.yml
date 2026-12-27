@@ -109,6 +109,9 @@ jobs:
           path: results/
           if-no-files-found: ignore
 
+  hosts:
+    uses: ./.github/workflows/hosts.yml
+
   repository:
     runs-on: ubuntu-latest
     steps:

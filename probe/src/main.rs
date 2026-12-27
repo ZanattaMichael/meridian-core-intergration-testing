@@ -9,7 +9,7 @@ meridian-probe: a service that checks itself and reports each check as a test ca
 
 Usage:
   meridian-probe serve                 serve the endpoints (settings from PROBE_* variables)
-  meridian-probe check --url URL [--require CASE]... [--wait SECONDS] [--junit FILE] [--out FILE] [--suite NAME]
+  meridian-probe check --url URL [--require CASE]... [--wait SECONDS] [--junit FILE] [--out FILE] [--pass-marker FILE] [--suite NAME]
                                        fetch URL/v1/report and exit 0 only if it passes
   meridian-probe schema                print the JSON Schema of the report
   meridian-probe version               print the version
@@ -94,6 +94,7 @@ fn parse_check(args: &[String]) -> Result<(CheckArgs, String), String> {
         wait: Duration::from_secs(0),
         junit: None,
         out: None,
+        pass_marker: None,
     };
     let mut suite = String::from("meridian-probe");
     let mut it = args.iter();
@@ -114,6 +115,7 @@ fn parse_check(args: &[String]) -> Result<(CheckArgs, String), String> {
             }
             "--junit" => a.junit = Some(value()?),
             "--out" => a.out = Some(value()?),
+            "--pass-marker" => a.pass_marker = Some(value()?),
             "--suite" => suite = value()?,
             other => return Err(format!("unknown argument {other}")),
         }
@@ -162,6 +164,12 @@ async fn run_check(args: CheckArgs, suite: String) -> ExitCode {
         println!("FAIL {p}");
     }
     if verdict.passed() {
+        if let Some(path) = &args.pass_marker {
+            if let Err(e) = std::fs::write(path, format!("{}\n", meridian_probe::clock::now())) {
+                eprintln!("could not write {path}: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
         println!("ok");
         ExitCode::SUCCESS
     } else {

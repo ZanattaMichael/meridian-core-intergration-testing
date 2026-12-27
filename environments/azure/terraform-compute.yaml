@@ -1,6 +1,6 @@
 # Compute on Azure through terraform: one free-tier-sized VM (Standard_B1s)
-# in a private subnet. No public address: it is reachable only from inside
-# the network. Run on demand, not on every schedule.
+# in a private subnet, with one public address that only the job's own
+# address can reach on SSH (the owner's choice for Azure). Run on demand, not on every schedule.
 apiVersion: meridian/v1
 kind: Infrastructure
 metadata:
@@ -9,6 +9,7 @@ metadata:
     cloud: azure
     target: terraform
     tier: compute
+    cell: terraform
 spec:
   target: terraform
   settings:
@@ -49,6 +50,16 @@ spec:
         rules:
           - {port: "22", cidr: 10.61.0.0/16}
           - {direction: out, protocol: any, cidr: 10.61.0.0/16}
+          # Owner's choice for Azure (no free private route with a native
+          # client): SSH from the running job's own address only, as /32.
+          - {port: "22", cidr: "${{ env('E2E_RUNNER_CIDR', '192.0.2.1/32') }}"}
+
+    # The one public address of the suite (owner's choice for Azure): the
+    # firewall lets in SSH from the job's own address only.
+    - id: ip
+      type: address
+      params:
+        name: "mer-${{ meridian.run.id }}-ip"
 
     - id: vm
       type: vm
@@ -59,9 +70,12 @@ spec:
         size: Standard_B1s
         image: {family: ubuntu, version: "24.04"}
         sshKey: "${{ env('E2E_SSH_PUBLIC_KEY', 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCy3ccG4bHhpvuPdv4+wFBzkP+U7qF4nTg+rghAkKjOLbSJa/yUPZ0EwpJaXm+rtItFerUJK41JH4bArOJJazkHMdWR6iXYQtu5BB/CZALQHiS0LYg5zUhKMxISCESlzNDWFBza28pPjfpj3gnmrPc8D1bAsnKSaHGOffZxtJ62q3Rq0ESwzN/9ahvaiBW707kT/9NC9GqMcSk1HS1Z7Wz6sJEiCC/qIfbS3TAjJ+SloXlTC8+FIdptsxJ3KgWczg4q6Z1aiv9agASdEXMJTo+sUNt7C6qNKY1W03VxFf0cj59Zh6YIo2/ZQ1NyyUOB3rO2U2pbVGLaTvEnF6GSc0TH offline-compile-only') }}"
+        address: ${ip}
 
   outputs:
     - name: vm_id
       value: ${vm.id}
     - name: private_address
       value: ${vm.privateAddress}
+    - name: public_address
+      value: ${vm.publicAddress}

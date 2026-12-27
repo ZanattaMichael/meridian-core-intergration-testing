@@ -1,0 +1,9 @@
+# puppet on the runner's own machine: costs nothing.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: local-host-puppet
+spec:
+  environments: [../../tests/hosts/puppet.test.yaml]
+  concurrency: 1
+  expiry: 1h

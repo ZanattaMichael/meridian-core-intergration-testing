@@ -8,28 +8,31 @@ spec:
   documents:
     - ../../environments/aws/terraform-compute.yaml
     - ../../environments/aws/cloudformation-compute.yaml
+    - ../../environments/aws/ansible-compute.yaml
   cases:
     # Offline: no cloud, no tool. Runs on every pull request.
     - name: "compile: every aws compute document"
       expect:
         aws-terraform-compute: {outcome: compiled}
         aws-cloudformation-compute: {outcome: compiled}
+        aws_ansible_compute: {outcome: deferred}
 
     - name: "compute: terraform"
       run: lifecycle
-      select: target=terraform
+      select: cell=terraform
       phases:
         verify: {drift: none}
       timeout: 30m
       expect:
         aws-terraform-compute: {outcome: applied}
+        aws_ansible_compute: {outcome: applied}
       assert:
         - stages['aws-terraform-compute'].outputs.vm_id != ''
         - startsWith(stages['aws-terraform-compute'].outputs.private_address, '10.60.1.')
 
     - name: "compute: cloudformation"
       run: lifecycle
-      select: target=cloudformation
+      select: cell=cloudformation
       phases:
         verify: {drift: none}
       timeout: 30m

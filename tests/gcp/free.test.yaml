@@ -17,7 +17,7 @@ spec:
 
     - name: "free: terraform"
       run: lifecycle
-      select: target=terraform
+      select: cell=terraform
       phases:
         verify: {drift: none}
       timeout: 20m
@@ -29,7 +29,7 @@ spec:
 
     - name: "free: opentofu"
       run: lifecycle
-      select: target=opentofu
+      select: cell=opentofu
       phases:
         verify: {drift: none}
       timeout: 20m

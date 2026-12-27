@@ -1,0 +1,9 @@
+# docker on the runner itself: costs nothing.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: local-containers-docker
+spec:
+  environments: [../../tests/containers/docker.test.yaml]
+  concurrency: 1
+  expiry: 1h

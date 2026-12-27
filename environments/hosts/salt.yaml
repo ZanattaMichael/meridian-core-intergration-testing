@@ -1,0 +1,119 @@
+# The probe application and PostgreSQL on a Linux machine, configured by
+# salt with the shared configuration management types: the same document
+# for ansible, salt, puppet, openvox and chef, only spec.target differs. The
+# last resource runs the probe's own check, so the apply fails unless every
+# required case passes; it runs until it has passed once (creates:), so a
+# second plan shows no change. The binary is put in /usr/local/bin first.
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: host_salt
+  labels:
+    cloud: local
+    target: salt
+spec:
+  target: salt
+  targetHost:
+    from: inline
+    host: localhost
+  resources:
+    - id: postgres_pkg
+      type: package
+      params:
+        name: postgresql
+
+    - id: postgres_svc
+      type: service
+      state: running
+      params:
+        name: postgresql
+        enabled: true
+      dependsOn:
+        - resource: postgres_pkg
+
+    - id: probe_user
+      type: user
+      params:
+        name: probe
+        system: true
+
+    - id: probe_dir
+      type: file
+      state: directory
+      params:
+        path: /var/lib/meridian-probe
+        owner: probe
+        mode: "0750"
+      dependsOn:
+        - resource: probe_user
+
+    # The database role and database, peer-authenticated over the local
+    # socket: no password exists.
+    - id: probe_db
+      type: exec
+      params:
+        command: >-
+          runuser -u postgres -- createuser probe &&
+          runuser -u postgres -- createdb -O probe probe &&
+          touch /var/lib/meridian-probe/.database
+        shell: true
+        creates: /var/lib/meridian-probe/.database
+      dependsOn:
+        - resource: postgres_svc
+        - resource: probe_dir
+
+    - id: probe_env
+      type: file
+      params:
+        path: /etc/meridian-probe.env
+        mode: "0644"
+        content: |
+          PROBE_LISTEN=127.0.0.1:8080
+          PROBE_SERVICE_NAME=probe-salt
+          PROBE_PLATFORM=vm
+          PROBE_DATA_DIR=/var/lib/meridian-probe
+          PROBE_DNS_NAMES=localhost
+          PROBE_DATABASE_URL=host=/var/run/postgresql user=probe dbname=probe
+          TIER=vm
+          PROBE_EXPECT_ENV_TIER=vm
+
+    - id: probe_unit
+      type: file
+      params:
+        path: /etc/systemd/system/meridian-probe.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=meridian-probe
+          After=network-online.target postgresql.service
+
+          [Service]
+          User=probe
+          EnvironmentFile=/etc/meridian-probe.env
+          ExecStart=/usr/local/bin/meridian-probe serve
+          Restart=on-failure
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - id: probe_svc
+      type: service
+      state: running
+      params:
+        name: meridian-probe
+        enabled: true
+      dependsOn:
+        - resource: probe_db
+        - resource: probe_env
+        - resource: probe_unit
+
+    - id: probe_check
+      type: exec
+      params:
+        command: >-
+          /usr/local/bin/meridian-probe check --url http://127.0.0.1:8080
+          --require config,filesystem,dns,database --wait 90
+          --pass-marker /var/lib/meridian-probe/.checked
+        creates: /var/lib/meridian-probe/.checked
+      dependsOn:
+        - resource: probe_svc

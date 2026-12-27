@@ -8,6 +8,7 @@ metadata:
     cloud: aws
     target: terraform
     tier: free
+    cell: terraform
 spec:
   target: terraform
   settings:

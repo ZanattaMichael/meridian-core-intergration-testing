@@ -9,6 +9,7 @@ spec:
     - ../../environments/aws/terraform-free.yaml
     - ../../environments/aws/opentofu-free.yaml
     - ../../environments/aws/cloudformation-free.yaml
+    - ../../environments/aws/pulumi-free.yaml
   cases:
     # Offline: no cloud, no tool. Runs on every pull request.
     - name: "compile: every aws free document"
@@ -16,10 +17,11 @@ spec:
         aws-terraform-free: {outcome: compiled}
         aws-opentofu-free: {outcome: compiled}
         aws-cloudformation-free: {outcome: compiled}
+        aws-pulumi-free: {outcome: compiled}
 
     - name: "free: terraform"
       run: lifecycle
-      select: target=terraform
+      select: cell=terraform
       phases:
         verify: {drift: none}
       timeout: 20m
@@ -31,7 +33,7 @@ spec:
 
     - name: "free: opentofu"
       run: lifecycle
-      select: target=opentofu
+      select: cell=opentofu
       phases:
         verify: {drift: none}
       timeout: 20m
@@ -43,7 +45,7 @@ spec:
 
     - name: "free: cloudformation"
       run: lifecycle
-      select: target=cloudformation
+      select: cell=cloudformation
       phases:
         verify: {drift: none}
       timeout: 20m
@@ -52,3 +54,15 @@ spec:
       assert:
         - stages['aws-cloudformation-free'].outputs.network_id != ''
         - stages['aws-cloudformation-free'].outputs.store_id != ''
+
+    - name: "free: pulumi"
+      run: lifecycle
+      select: cell=pulumi
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        aws-pulumi-free: {outcome: applied}
+      assert:
+        - stages['aws-pulumi-free'].outputs.network_id != ''
+        - stages['aws-pulumi-free'].outputs.store_id != ''

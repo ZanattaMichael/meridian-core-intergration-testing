@@ -8,6 +8,7 @@ metadata:
     cloud: azure
     target: arm
     tier: free
+    cell: arm
 spec:
   target: arm
   resources:

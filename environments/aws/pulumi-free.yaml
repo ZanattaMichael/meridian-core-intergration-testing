@@ -1,0 +1,55 @@
+# Free tier on AWS through pulumi: a private network, an
+# internal-only firewall and an object store. No public address, no compute.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: aws-pulumi-free
+  labels:
+    cloud: aws
+    target: pulumi
+    tier: free
+    cell: pulumi
+spec:
+  target: pulumi
+  settings:
+    cloud: aws
+  resources:
+    - id: region
+      type: config
+      params:
+        name: aws:region
+        value: "${{ env('E2E_AWS_REGION', 'us-east-1') }}"
+
+    - id: net
+      type: network
+      params:
+        name: "mer-${{ meridian.run.id }}-net"
+        cidr: 10.60.0.0/16
+
+    - id: internal
+      type: subnet
+      params:
+        name: "mer-${{ meridian.run.id }}-internal"
+        network: ${net}
+        cidr: 10.60.1.0/24
+
+    # Internal only: SSH from inside the network, and traffic out to it.
+    - id: internal_fw
+      type: firewall
+      params:
+        name: "mer-${{ meridian.run.id }}-internal"
+        network: ${net}
+        rules:
+          - {port: "22", cidr: 10.60.0.0/16}
+          - {direction: out, protocol: any, cidr: 10.60.0.0/16}
+
+    - id: files
+      type: objectStore
+      params:
+        name: "mer-e2e-${{ meridian.run.id }}"
+
+  outputs:
+    - name: network_id
+      value: ${net.id}
+    - name: store_id
+      value: ${files.id}

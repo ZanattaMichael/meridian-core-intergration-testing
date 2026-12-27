@@ -19,6 +19,9 @@ pub struct Config {
     pub instance: String,
     /// `PROBE_DATABASE_URL`: a PostgreSQL connection string. Never reported.
     pub database_url: Option<String>,
+    /// `PROBE_DATABASE_PASSWORD`: the password, when it is kept out of the URL
+    /// (a tool that hands a secret over only as a whole variable). Never reported.
+    pub database_password: Option<String>,
     /// `PROBE_DEPENDENCIES`: `name=http://host:port/path,...`.
     pub dependencies: Vec<(String, String)>,
     /// `PROBE_DNS_NAMES`: `name,name,...`, each must resolve.
@@ -80,6 +83,7 @@ impl Config {
             platform: get("PROBE_PLATFORM").unwrap_or_else(|| "unknown".into()),
             instance,
             database_url: get("PROBE_DATABASE_URL"),
+            database_password: get("PROBE_DATABASE_PASSWORD"),
             dependencies,
             dns_names,
             data_dir: get("PROBE_DATA_DIR").map(PathBuf::from),

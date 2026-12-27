@@ -1,0 +1,140 @@
+# The probe application and PostgreSQL on a machine's first boot, through
+# cloud-init: the same shared types as the host labs. The machine is an
+# Ubuntu cloud image booted in QEMU on the runner (scripts/boot-cloud-init.sh),
+# which serves the probe binary on the QEMU host address. The last resource
+# runs the probe's own check, so cloud-init reports an error unless every
+# required case passes.
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: host_cloud_init
+  labels:
+    cloud: local
+    target: cloud-init
+spec:
+  target: cloud-init
+  targetHost:
+    from: inline
+    host: meridian-e2e-boot
+  resources:
+    - id: e2e_user
+      type: user
+      params:
+        name: e2e
+        shell: /bin/bash
+        sudo: "ALL=(ALL) NOPASSWD:ALL"
+        ssh_authorized_keys:
+          - "${{ env('E2E_SSH_PUBLIC_KEY', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOfflineCompileOnlyOfflineCompileOnlyOffline offline') }}"
+
+    # A VM booted here cannot see the runner's files: the boot script serves
+    # the probe binary at QEMU's host address.
+    - id: probe_bin
+      type: exec
+      params:
+        command: >-
+          curl -fsS --retry 5 -o /usr/local/bin/meridian-probe http://10.0.2.2:8099/meridian-probe &&
+          chmod 0755 /usr/local/bin/meridian-probe
+        shell: true
+        creates: /usr/local/bin/meridian-probe
+
+    - id: postgres_pkg
+      type: package
+      params:
+        name: postgresql
+
+    - id: postgres_svc
+      type: service
+      state: running
+      params:
+        name: postgresql
+        enabled: true
+      dependsOn:
+        - resource: postgres_pkg
+
+    - id: probe_user
+      type: user
+      params:
+        name: probe
+        system: true
+
+    - id: probe_dir
+      type: file
+      state: directory
+      params:
+        path: /var/lib/meridian-probe
+        owner: probe
+        mode: "0750"
+      dependsOn:
+        - resource: probe_user
+
+    # The database role and database, peer-authenticated over the local
+    # socket: no password exists.
+    - id: probe_db
+      type: exec
+      params:
+        command: >-
+          runuser -u postgres -- createuser probe &&
+          runuser -u postgres -- createdb -O probe probe &&
+          touch /var/lib/meridian-probe/.database
+        shell: true
+        creates: /var/lib/meridian-probe/.database
+      dependsOn:
+        - resource: postgres_svc
+        - resource: probe_dir
+
+    - id: probe_env
+      type: file
+      params:
+        path: /etc/meridian-probe.env
+        mode: "0644"
+        content: |
+          PROBE_LISTEN=127.0.0.1:8080
+          PROBE_SERVICE_NAME=probe-cloud-init
+          PROBE_PLATFORM=vm
+          PROBE_DATA_DIR=/var/lib/meridian-probe
+          PROBE_DNS_NAMES=localhost
+          PROBE_DATABASE_URL=host=/var/run/postgresql user=probe dbname=probe
+          TIER=vm
+          PROBE_EXPECT_ENV_TIER=vm
+
+    - id: probe_unit
+      type: file
+      params:
+        path: /etc/systemd/system/meridian-probe.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=meridian-probe
+          After=network-online.target postgresql.service
+
+          [Service]
+          User=probe
+          EnvironmentFile=/etc/meridian-probe.env
+          ExecStart=/usr/local/bin/meridian-probe serve
+          Restart=on-failure
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - id: probe_svc
+      type: service
+      state: running
+      params:
+        name: meridian-probe
+        enabled: true
+      dependsOn:
+        - resource: probe_bin
+        - resource: probe_db
+        - resource: probe_env
+        - resource: probe_unit
+
+    - id: probe_check
+      type: exec
+      params:
+        command: >-
+          /usr/local/bin/meridian-probe check --url http://127.0.0.1:8080
+          --require config,filesystem,dns,database --wait 90
+          --pass-marker /var/lib/meridian-probe/.checked
+        creates: /var/lib/meridian-probe/.checked
+      dependsOn:
+        - resource: probe_svc

@@ -9,6 +9,7 @@ metadata:
     cloud: gcp
     target: terraform
     tier: compute
+    cell: terraform
 spec:
   target: terraform
   settings:
@@ -46,12 +47,21 @@ spec:
           - {port: "22", cidr: 10.62.0.0/16}
           - {direction: out, protocol: any, cidr: 10.62.0.0/16}
 
+    # Google's IAP TCP forwarding reaches the VM from this range (free).
+    - id: iap_fw
+      type: firewall
+      params:
+        name: "mer-${{ meridian.run.id }}-iap"
+        network: ${net}
+        rules:
+          - {port: "22", cidr: 35.235.240.0/20}
+
     - id: vm
       type: vm
       params:
         name: "mer-${{ meridian.run.id }}-vm"
         subnet: ${internal}
-        firewalls: ["${internal_fw}"]
+        firewalls: ["${internal_fw}", "${iap_fw}"]
         size: e2-micro
         image: {family: ubuntu, version: "24.04"}
         sshKey: "${{ env('E2E_SSH_PUBLIC_KEY', 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCy3ccG4bHhpvuPdv4+wFBzkP+U7qF4nTg+rghAkKjOLbSJa/yUPZ0EwpJaXm+rtItFerUJK41JH4bArOJJazkHMdWR6iXYQtu5BB/CZALQHiS0LYg5zUhKMxISCESlzNDWFBza28pPjfpj3gnmrPc8D1bAsnKSaHGOffZxtJ62q3Rq0ESwzN/9ahvaiBW707kT/9NC9GqMcSk1HS1Z7Wz6sJEiCC/qIfbS3TAjJ+SloXlTC8+FIdptsxJ3KgWczg4q6Z1aiv9agASdEXMJTo+sUNt7C6qNKY1W03VxFf0cj59Zh6YIo2/ZQ1NyyUOB3rO2U2pbVGLaTvEnF6GSc0TH offline-compile-only') }}"
