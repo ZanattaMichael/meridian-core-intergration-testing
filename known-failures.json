@@ -1,0 +1,11 @@
+{
+  "knownFailures": [
+    {
+      "lab": "local-kubernetes",
+      "cell": "kubernetes-probe: local: kubernetes probe",
+      "failure": "^verify: document \"kubernetes-probe\": drift: none, and a plan after provision would change: update db_secret$",
+      "issue": "https://github.com/ZanattaMichael/meridian-core/issues/407",
+      "why": "a Secret with stringData always plans as an update"
+    }
+  ]
+}

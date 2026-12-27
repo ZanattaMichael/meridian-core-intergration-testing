@@ -92,13 +92,13 @@ jobs:
         run: |
           set -euo pipefail
           E2E_DB_PASSWORD="$(openssl rand -hex 24)"; echo "::add-mask::$E2E_DB_PASSWORD"; export E2E_DB_PASSWORD
+          mkdir -p results
           scripts/collect-k8s-logs.sh results/kubernetes-logs & logs=$!
           mkdir -p results
-          status=0
-          meridian lab run labs/local/kubernetes.lab.yaml --junit results/local-kubernetes.xml || status=$?
+          meridian lab run labs/local/kubernetes.lab.yaml --junit results/local-kubernetes.xml --output json > results/local-kubernetes.json || true
           kill "$logs" || true
           meridian lab report --lab local-kubernetes >> "$GITHUB_STEP_SUMMARY" || true
-          exit "$status"
+          scripts/lab-verdict.py results/local-kubernetes.json
       - if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -195,10 +195,11 @@ jobs:
           runs=""
           for tier in $(jq -r '.[]' <<<"$TIERS"); do
             lab="labs/$tier/$CLOUD.lab.yaml"
-            meridian lab run "$lab" --junit "results/$CLOUD-$tier.xml" --output json > "results/$CLOUD-$tier.json" || status=1
+            meridian lab run "$lab" --junit "results/$CLOUD-$tier.xml" --output json > "results/$CLOUD-$tier.json" || true
             run="$(jq -r '.run // empty' "results/$CLOUD-$tier.json")"
             runs="$runs $run"
             meridian lab report --lab "$CLOUD-$tier" >> "$GITHUB_STEP_SUMMARY" || true
+            scripts/lab-verdict.py "results/$CLOUD-$tier.json" || status=1
           done
           echo "runs=$runs" >> "$GITHUB_OUTPUT"
           exit "$status"

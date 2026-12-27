@@ -96,12 +96,12 @@ jobs:
         run: |
           set -euo pipefail
           E2E_DB_PASSWORD="$(openssl rand -hex 24)"; echo "::add-mask::$E2E_DB_PASSWORD"; export E2E_DB_PASSWORD
+          mkdir -p results
           scripts/collect-k8s-logs.sh results/kubernetes-logs & logs=$!
-          status=0
-          meridian lab run labs/local/kubernetes.lab.yaml --junit results/local-kubernetes.xml || status=$?
+          meridian lab run labs/local/kubernetes.lab.yaml --junit results/local-kubernetes.xml --output json > results/local-kubernetes.json || true
           kill "$logs" || true
           meridian lab report --lab local-kubernetes >> "$GITHUB_STEP_SUMMARY" || true
-          exit "$status"
+          scripts/lab-verdict.py results/local-kubernetes.json
       - if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -119,6 +119,9 @@ jobs:
           ./actionlint -color
       - name: Scripts (shellcheck)
         run: shellcheck scripts/*.sh
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
       - name: Docs build (mkdocs --strict)
         run: |
           pip install --quiet -r docs/requirements.txt

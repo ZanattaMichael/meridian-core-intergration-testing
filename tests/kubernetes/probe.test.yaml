@@ -19,6 +19,8 @@ spec:
 
     - name: "local: kubernetes probe"
       run: lifecycle
+      # The Secret's drift is a known failure (meridian-core issue 407), excused
+      # for that one resource only by known-failures.json.
       phases:
         verify: {drift: none}
       timeout: 15m
