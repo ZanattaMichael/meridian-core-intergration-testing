@@ -19,9 +19,9 @@ on:
         description: "Comma-separated: local, aws, azure, gcp"
         default: local,aws,azure,gcp
       tier:
-        description: "free (no compute), compute (VMs), or all"
+        description: "free (no compute), compute (Linux VMs), windows (DSC on a Windows VM, AWS), or all"
         type: choice
-        options: [free, compute, all]
+        options: [free, compute, windows, all]
         default: free
   workflow_call:
     inputs:
@@ -64,7 +64,7 @@ jobs:
             if [ "$SCHEDULE" = "17 3 * * *" ]; then meridian=nightly; tier=free; else meridian=latest; tier=all; fi
           fi
           case "$meridian" in latest|nightly|ref:*|[0-9]*) ;; *) echo "::error::meridian=$meridian"; exit 1 ;; esac
-          case "$tier" in free) tiers='["free"]' ;; compute) tiers='["compute"]' ;; all) tiers='["free","compute"]' ;; *) echo "::error::tier=$tier"; exit 1 ;; esac
+          case "$tier" in free) tiers='["free"]' ;; compute) tiers='["compute"]' ;; windows) tiers='["windows"]' ;; all) tiers='["free","compute","windows"]' ;; *) echo "::error::tier=$tier"; exit 1 ;; esac
           json="$(printf '%s' "$clouds" | jq -Rc 'split(",") | map(gsub("\\s";"")) | map(select(. == "local" or . == "aws" or . == "azure" or . == "gcp"))')"
           { echo "meridian=$meridian"; echo "clouds=$json"; echo "tiers=$tiers"; } >> "$GITHUB_OUTPUT"
           echo "Meridian \`$meridian\`, clouds \`$json\`, tiers \`$tiers\`" >> "$GITHUB_STEP_SUMMARY"
@@ -189,11 +189,22 @@ jobs:
       # open to this job's address only on Azure. The probe binary is built
       # here and copied, so the VM needs no internet.
       - name: Ansible and the probe binary (compute tier)
-        if: steps.go.outputs.run == 'true' && contains(needs.plan.outputs.tiers, 'compute')
+        if: steps.go.outputs.run == 'true' && (contains(needs.plan.outputs.tiers, 'compute') || contains(needs.plan.outputs.tiers, 'windows'))
         run: |
-          pipx install --quiet ansible-core
+          # The full package: the Windows cell uses the ansible.windows collection.
+          pipx install --quiet 'ansible==12.*'
           cargo build --release --locked --manifest-path probe/Cargo.toml
           echo "E2E_PROBE_BINARY=$GITHUB_WORKSPACE/probe/target/release/meridian-probe" >> "$GITHUB_ENV"
+
+      # The Windows cell: the VM has no internet, so its tools are fetched here
+      # and copied by Ansible; DscPipelineRunner runs here and reaches the VM by
+      # a PowerShell session over SSH.
+      - name: DSC tooling (windows tier)
+        if: steps.go.outputs.run == 'true' && matrix.cloud == 'aws' && contains(needs.plan.outputs.tiers, 'windows')
+        run: |
+          scripts/fetch-windows-tools.sh "$RUNNER_TEMP/win-tools"
+          echo "E2E_WIN_TOOLS=$RUNNER_TEMP/win-tools" >> "$GITHUB_ENV"
+          pwsh -NoProfile -Command "Set-PSRepository -Name PSGallery -InstallationPolicy Trusted; Install-Module -Name Dsc.PipelineRunner, Datum.InvokeCommand -Scope CurrentUser -Force"
 
       - name: Sweep what earlier runs left (expired only)
         if: steps.go.outputs.run == 'true'
@@ -229,6 +240,16 @@ jobs:
           runs=""
           for tier in $(jq -r '.[]' <<<"$TIERS"); do
             lab="labs/$tier/$CLOUD.lab.yaml"
+            [ -f "$lab" ] || continue
+            if [ "$tier" = windows ]; then
+              # Windows over SSH: PowerShell, no sudo, no facts before the VM
+              # has booted. DscPipelineRunner's ssh reads the same route from
+              # ~/.ssh/config.
+              export MERIDIAN_ANSIBLE_ARGS="-e ansible_shell_type=powershell --ssh-common-args '$ssh_opts'" ANSIBLE_GATHERING=explicit
+              mkdir -p ~/.ssh && chmod 700 ~/.ssh
+              printf 'Host 10.63.*\n  User Administrator\n  IdentityFile %s\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n  ProxyCommand %s %%h %%p\n' \
+                "$RUNNER_TEMP/e2e_key" "$GITHUB_WORKSPACE/scripts/ssh-proxy.sh" >> ~/.ssh/config
+            fi
             meridian lab run "$lab" --junit "results/$CLOUD-$tier.xml" --output json > "results/$CLOUD-$tier.json" || true
             run="$(jq -r '.run // empty' "results/$CLOUD-$tier.json")"
             runs="$runs $run"

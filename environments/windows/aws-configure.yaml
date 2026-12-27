@@ -1,0 +1,139 @@
+# Ansible hands the Windows VM what DSC v3 over SSH needs, over the same
+# private route: the VM has no internet, so PowerShell 7, the dsc command and
+# the DSC modules are copied from the runner (scripts/fetch-windows-tools.sh
+# downloads them into E2E_WIN_TOOLS first). PowerShell 7 is then registered
+# as sshd's `powershell` subsystem, which PowerShell remoting over SSH needs.
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: aws_windows_tools
+  labels:
+    cloud: aws
+    target: ansible
+    tier: windows
+    cell: windows
+spec:
+  target: ansible
+  secrets:
+    - name: ssh_key
+      from: env
+      key: E2E_SSH_PRIVATE_KEY
+  credentials:
+    - name: vm
+      type: ssh
+      user: Administrator
+      privateKey: ${{ secret.ssh_key }}
+  targetHost:
+    from: infrastructure
+    ref: aws-windows-vm
+    output: private_address
+    credential: vm
+  resources:
+    # Windows takes minutes to boot and start sshd. The job sets
+    # ANSIBLE_GATHERING=explicit, so nothing connects before this waits.
+    - id: booted
+      type: ansible.builtin.wait_for_connection
+      params:
+        delay: 30
+        sleep: 10
+        timeout: 1200
+
+    - id: tools_dir
+      type: ansible.windows.win_file
+      params:
+        path: C:\meridian-e2e
+        state: directory
+      dependsOn:
+        - resource: booted
+
+    - id: pwsh_msi
+      type: ansible.windows.win_copy
+      params:
+        src: "${{ env('E2E_WIN_TOOLS', '/tmp/win-tools') }}/PowerShell-x64.msi"
+        dest: C:\meridian-e2e\PowerShell-x64.msi
+      dependsOn:
+        - resource: tools_dir
+
+    - id: pwsh
+      type: ansible.windows.win_package
+      params:
+        path: C:\meridian-e2e\PowerShell-x64.msi
+        arguments: /quiet ADD_PATH=1
+        creates_path: C:\Program Files\PowerShell\7\pwsh.exe
+      dependsOn:
+        - resource: pwsh_msi
+
+    - id: dsc_zip
+      type: ansible.windows.win_copy
+      params:
+        src: "${{ env('E2E_WIN_TOOLS', '/tmp/win-tools') }}/dsc.zip"
+        dest: C:\meridian-e2e\dsc.zip
+      dependsOn:
+        - resource: tools_dir
+
+    - id: dsc
+      type: ansible.windows.win_shell
+      params:
+        cmd: >-
+          Expand-Archive -LiteralPath C:\meridian-e2e\dsc.zip -DestinationPath 'C:\Program Files\dsc' -Force;
+          [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';C:\Program Files\dsc', 'Machine')
+        creates: C:\Program Files\dsc\dsc.exe
+      dependsOn:
+        - resource: dsc_zip
+
+    # The modules DscPipelineRunner loads on the far side of the session.
+    - id: modules
+      type: ansible.windows.win_copy
+      params:
+        src: "${{ env('E2E_WIN_TOOLS', '/tmp/win-tools') }}/Modules/"
+        dest: C:\Program Files\PowerShell\Modules\
+      dependsOn:
+        - resource: pwsh
+
+    - id: subsystem
+      type: ansible.windows.win_shell
+      params:
+        cmd: >-
+          Add-Content -Path C:\ProgramData\ssh\sshd_config -Encoding ascii
+          -Value 'Subsystem powershell c:/progra~1/powershell/7/pwsh.exe -sshs -NoLogo';
+          New-Item -ItemType File -Path C:\meridian-e2e\.subsystem | Out-Null;
+          Restart-Service sshd
+        creates: C:\meridian-e2e\.subsystem
+      dependsOn:
+        - resource: dsc
+        - resource: modules
+---
+# DSC v3 on the targeted Windows VM: DscPipelineRunner on the runner opens a
+# PowerShell session over SSH (through the EC2 Instance Connect Endpoint, by
+# the runner's ~/.ssh/config) and applies the configuration there. Runs after
+# the tools are on the VM.
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: aws_windows_dsc
+  labels:
+    cloud: aws
+    target: dsc
+    tier: windows
+    cell: windows
+spec:
+  target: dsc
+  targetVersion: "3"
+  targetHost:
+    from: infrastructure
+    ref: aws-windows-vm
+    output: private_address
+  settings:
+    target: SSH
+  resources:
+    - id: marker
+      type: Microsoft.Windows/Registry
+      params:
+        keyPath: HKLM\SOFTWARE\MeridianE2E
+        valueName: run
+        valueData:
+          String: "${{ meridian.run.id }}"
+        _exist: true
+      dependsOn:
+        - resource: subsystem
+          document: aws_windows_tools

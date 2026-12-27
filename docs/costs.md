@@ -31,7 +31,8 @@ each cloud's page before relying on them.
 | Google Cloud boot disk | `pd-balanced` for the VM's lifetime only | minutes per week |
 | Cloud Asset API calls | the Google Cloud tag sweep | free quota |
 | Azure Standard public IP (about $0.004/hour) | SSH to the Azure compute VM (owner's choice over Bastion Standard at about $0.29/hour) | made and destroyed per run: well under a cent a week |
-| A Windows VM on Google Cloud (licence $0.046/vCPU-hour; `e2-medium` about $0.13/hour, about $0.03 a run) | DSC on a cloud VM | not built; AWS `t3.micro` Windows is free-tier eligible and comes first |
+| AWS `t3.micro` Windows (about $0.021/hour once credits or free hours run out) + 30 GB gp3 | DSC on a Windows VM, weekly | free-tier eligible; up for about 20 to 30 minutes a run (Windows boots slowly on 1 GB), so about $0.01 a week after the free tier |
+| A Windows VM on Google Cloud (licence $0.046/vCPU-hour) | not used | AWS is free-tier eligible |
 
 A compute run keeps each VM up for about 5 to 10 minutes. Five VM cells weekly is under 4 VM-hours
 a month: inside every free allowance, and cents after it.

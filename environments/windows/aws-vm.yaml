@@ -1,0 +1,103 @@
+# A Windows Server 2025 VM on AWS (t3.micro, free-tier eligible) in a private
+# subnet, for DSC on a targeted machine. No public address and no internet
+# route: it is reached by SSH through an EC2 Instance Connect Endpoint, which
+# is free. The first boot turns on the OpenSSH server Windows Server 2025
+# ships with and authorises this run's key for Administrator.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: aws-windows-vm
+  labels:
+    cloud: aws
+    target: terraform
+    tier: windows
+    cell: windows
+spec:
+  target: terraform
+  settings:
+    cloud: aws
+  resources:
+    - id: aws
+      type: provider
+      params:
+        source: hashicorp/aws
+        version: "~> 5.0"
+        region: "${{ env('E2E_AWS_REGION', 'us-east-1') }}"
+
+    - id: net
+      type: network
+      params:
+        name: "mer-${{ meridian.run.id }}-win-net"
+        cidr: 10.63.0.0/16
+
+    - id: internal
+      type: subnet
+      params:
+        name: "mer-${{ meridian.run.id }}-win-internal"
+        network: ${net}
+        cidr: 10.63.1.0/24
+
+    # Internal only: SSH from inside the network (the endpoint), and traffic
+    # out to it.
+    - id: internal_fw
+      type: firewall
+      params:
+        name: "mer-${{ meridian.run.id }}-win-internal"
+        network: ${net}
+        rules:
+          - {port: "22", cidr: 10.63.0.0/16}
+          - {direction: out, protocol: any, cidr: 10.63.0.0/16}
+
+    - id: eice
+      type: aws_ec2_instance_connect_endpoint
+      params:
+        subnet_id: ${internal.id}
+        preserve_client_ip: false
+        security_group_ids: ["${internal_fw.id}"]
+        tags:
+          Name: "mer-${{ meridian.run.id }}-win-eice"
+          meridian-lab-run: "${{ meridian.run.id }}"
+          meridian-lab-expires: "${{ toString(meridian.lab.expires ?? 0) }}"
+
+    # AWS's own pointer to the newest Windows Server 2025 image, in this region.
+    - id: win_ami
+      type: data.aws_ssm_parameter
+      params:
+        name: /aws/service/ami-windows-latest/Windows_Server-2025-English-Full-Base
+
+    - id: win
+      type: aws_instance
+      params:
+        ami: ${win_ami.value}
+        instance_type: t3.micro
+        subnet_id: ${internal.id}
+        vpc_security_group_ids: ["${internal_fw.id}"]
+        associate_public_ip_address: false
+        user_data: |
+          <powershell>
+          $ErrorActionPreference = 'Stop'
+          Set-Service -Name sshd -StartupType Automatic
+          Start-Service -Name sshd
+          if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) {
+            New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server' -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow | Out-Null
+          }
+          $keys = 'C:\ProgramData\ssh\administrators_authorized_keys'
+          Set-Content -Path $keys -Value '${{ env('E2E_SSH_PUBLIC_KEY', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOfflineCompileOnlyOfflineCompileOnlyOffline offline') }}' -Encoding ascii
+          icacls.exe $keys /inheritance:r /grant 'Administrators:F' /grant 'SYSTEM:F' | Out-Null
+          New-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -PropertyType String -Force -Value 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' | Out-Null
+          </powershell>
+        root_block_device:
+          volume_size: 30
+          volume_type: gp3
+        metadata_options:
+          http_tokens: required
+        tags:
+          Name: "mer-${{ meridian.run.id }}-win"
+          meridian-lab-run: "${{ meridian.run.id }}"
+          meridian-lab-expires: "${{ toString(meridian.lab.expires ?? 0) }}"
+
+  outputs:
+    - name: vm_id
+      value: ${win.id}
+    - name: private_address
+      value: ${win.private_ip}
