@@ -1,0 +1,61 @@
+# Free tier on Azure through opentofu: a private network, an
+# internal-only firewall and an object store. No public address, no compute.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: azure-opentofu-free
+  labels:
+    cloud: azure
+    target: opentofu
+    tier: free
+spec:
+  target: opentofu
+  settings:
+    cloud: azure
+    location: "${{ env('E2E_AZURE_LOCATION', 'eastus') }}"
+    resourceGroup: "${{ env('E2E_AZURE_RESOURCE_GROUP', 'meridian-e2e') }}"
+  resources:
+    - id: azurerm
+      type: provider
+      params:
+        source: hashicorp/azurerm
+        version: "~> 4.0"
+        features: {}
+        # The identity has Contributor on one resource group only, so it
+        # cannot register resource providers for the subscription.
+        resource_provider_registrations: none
+        storage_use_azuread: true
+
+    - id: net
+      type: network
+      params:
+        name: "mer-${{ meridian.run.id }}-net"
+        cidr: 10.61.0.0/16
+
+    - id: internal
+      type: subnet
+      params:
+        name: "mer-${{ meridian.run.id }}-internal"
+        network: ${net}
+        cidr: 10.61.1.0/24
+
+    # Internal only: SSH from inside the network, and traffic out to it.
+    - id: internal_fw
+      type: firewall
+      params:
+        name: "mer-${{ meridian.run.id }}-internal"
+        network: ${net}
+        rules:
+          - {port: "22", cidr: 10.61.0.0/16}
+          - {direction: out, protocol: any, cidr: 10.61.0.0/16}
+
+    - id: files
+      type: objectStore
+      params:
+        name: "mer${{ replace(meridian.run.id, '-', '') }}"
+
+  outputs:
+    - name: network_id
+      value: ${net.id}
+    - name: store_id
+      value: ${files.id}

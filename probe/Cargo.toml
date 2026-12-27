@@ -1,0 +1,24 @@
+[package]
+name = "meridian-probe"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "A test application that checks its own services and reports each check as a test case"
+license = "MIT"
+publish = false
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "signal", "io-util", "fs"] }
+tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1

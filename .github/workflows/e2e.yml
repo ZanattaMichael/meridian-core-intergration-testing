@@ -1,0 +1,224 @@
+# The live end-to-end suite: provisions, verifies and destroys real cloud
+# environments with a chosen Meridian, then sweeps anything left.
+#
+# Never runs on pull_request: the repository is public, and these jobs hold
+# cloud identities. Runs on a schedule, by hand, when meridian-core asks
+# (repository_dispatch), or from another workflow (workflow_call).
+name: end-to-end
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # nightly: free tier and local, against the nightly build
+    - cron: "43 4 * * 0" # Sundays: compute tier too, against the latest release
+  workflow_dispatch:
+    inputs:
+      meridian:
+        description: "latest, nightly, a version (0.2.0), or ref:<branch|tag|sha> of meridian-core to build"
+        default: latest
+      clouds:
+        description: "Comma-separated: local, aws, azure, gcp"
+        default: local,aws,azure,gcp
+      tier:
+        description: "free (no compute), compute (VMs), or all"
+        type: choice
+        options: [free, compute, all]
+        default: free
+  workflow_call:
+    inputs:
+      meridian: {type: string, default: latest}
+      clouds: {type: string, default: "local,aws,azure,gcp"}
+      tier: {type: string, default: free}
+  repository_dispatch:
+    types: [meridian-e2e]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e
+  cancel-in-progress: false
+
+env:
+  MERIDIAN_ANNOTATIONS: "on"
+  MERIDIAN_STATE_DIR: ${{ github.workspace }}/.meridian
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      meridian: ${{ steps.p.outputs.meridian }}
+      clouds: ${{ steps.p.outputs.clouds }}
+      tiers: ${{ steps.p.outputs.tiers }}
+    steps:
+      - id: p
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          IN_MERIDIAN: ${{ inputs.meridian || github.event.client_payload.meridian }}
+          IN_CLOUDS: ${{ inputs.clouds || github.event.client_payload.clouds }}
+          IN_TIER: ${{ inputs.tier || github.event.client_payload.tier }}
+        run: |
+          set -euo pipefail
+          meridian="${IN_MERIDIAN:-latest}"; clouds="${IN_CLOUDS:-local,aws,azure,gcp}"; tier="${IN_TIER:-free}"
+          if [ "$EVENT" = schedule ]; then
+            if [ "$SCHEDULE" = "17 3 * * *" ]; then meridian=nightly; tier=free; else meridian=latest; tier=all; fi
+          fi
+          case "$meridian" in latest|nightly|ref:*|[0-9]*) ;; *) echo "::error::meridian=$meridian"; exit 1 ;; esac
+          case "$tier" in free) tiers='["free"]' ;; compute) tiers='["compute"]' ;; all) tiers='["free","compute"]' ;; *) echo "::error::tier=$tier"; exit 1 ;; esac
+          json="$(printf '%s' "$clouds" | jq -Rc 'split(",") | map(gsub("\\s";"")) | map(select(. == "local" or . == "aws" or . == "azure" or . == "gcp"))')"
+          { echo "meridian=$meridian"; echo "clouds=$json"; echo "tiers=$tiers"; } >> "$GITHUB_OUTPUT"
+          echo "Meridian \`$meridian\`, clouds \`$json\`, tiers \`$tiers\`" >> "$GITHUB_STEP_SUMMARY"
+
+  local:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.clouds), 'local')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-meridian
+        with:
+          meridian: ${{ needs.plan.outputs.meridian }}
+      - name: Build the probe image
+        run: docker build -f probe/Dockerfile -t meridian-probe:e2e .
+      - name: Start a kind cluster
+        run: |
+          kind create cluster --name meridian-e2e --wait 120s
+          kind load docker-image meridian-probe:e2e --name meridian-e2e
+      - name: Run the lab
+        env:
+          E2E_PROBE_IMAGE: meridian-probe:e2e
+          E2E_KUBE_CONTEXT: kind-meridian-e2e
+        run: |
+          set -euo pipefail
+          E2E_DB_PASSWORD="$(openssl rand -hex 24)"; echo "::add-mask::$E2E_DB_PASSWORD"; export E2E_DB_PASSWORD
+          scripts/collect-k8s-logs.sh results/kubernetes-logs & logs=$!
+          mkdir -p results
+          status=0
+          meridian lab run labs/local/kubernetes.lab.yaml --junit results/local-kubernetes.xml || status=$?
+          kill "$logs" || true
+          meridian lab report --lab local-kubernetes >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-local
+          path: |
+            results/
+            .meridian/lab/**/results.json
+          if-no-files-found: ignore
+
+  cloud:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        cloud: [aws, azure, gcp]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # Holds the cloud secrets. Add required reviewers to it to approve each run.
+    environment: cloud-e2e
+    permissions:
+      contents: read
+      id-token: write # OIDC federation to each cloud
+    concurrency:
+      group: e2e-${{ matrix.cloud }}
+      cancel-in-progress: false
+    steps:
+      - name: Wanted?
+        id: want
+        env:
+          CLOUDS: ${{ needs.plan.outputs.clouds }}
+          CLOUD: ${{ matrix.cloud }}
+        run: echo "yes=$(jq -r --arg c "$CLOUD" 'index($c) != null' <<<"$CLOUDS")" >> "$GITHUB_OUTPUT"
+
+      - if: steps.want.outputs.yes == 'true'
+        uses: actions/checkout@v7
+
+      - id: login
+        if: steps.want.outputs.yes == 'true'
+        uses: ./.github/actions/cloud-login
+        with:
+          cloud: ${{ matrix.cloud }}
+          aws-role-arn: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          azure-resource-group: ${{ secrets.AZURE_RESOURCE_GROUP }}
+          azure-location: ${{ secrets.AZURE_LOCATION }}
+          gcp-workload-identity-provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          gcp-service-account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          gcp-project-id: ${{ secrets.GCP_PROJECT_ID }}
+          gcp-region: ${{ secrets.GCP_REGION }}
+
+      - id: go
+        run: echo "run=${{ steps.want.outputs.yes == 'true' && steps.login.outputs.configured == 'true' }}" >> "$GITHUB_OUTPUT"
+
+      - if: steps.go.outputs.run == 'true'
+        uses: ./.github/actions/setup-meridian
+        with:
+          meridian: ${{ needs.plan.outputs.meridian }}
+
+      - if: steps.go.outputs.run == 'true'
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - if: steps.go.outputs.run == 'true'
+        uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_wrapper: false
+      - if: steps.go.outputs.run == 'true' && matrix.cloud == 'azure'
+        run: az bicep install
+
+      - name: Sweep what earlier runs left (expired only)
+        if: steps.go.outputs.run == 'true'
+        env:
+          CLOUD: ${{ matrix.cloud }}
+        run: scripts/sweep.sh "$CLOUD"
+
+      - name: Run the labs
+        id: labs
+        if: steps.go.outputs.run == 'true'
+        env:
+          TIERS: ${{ needs.plan.outputs.tiers }}
+          CLOUD: ${{ matrix.cloud }}
+        run: |
+          set -uo pipefail
+          mkdir -p results
+          if [ "$CLOUD" != aws ]; then
+            ssh-keygen -q -t rsa -b 3072 -N '' -f "$RUNNER_TEMP/e2e_key"
+            E2E_SSH_PUBLIC_KEY="$(cat "$RUNNER_TEMP/e2e_key.pub")"
+            export E2E_SSH_PUBLIC_KEY
+          fi
+          status=0
+          runs=""
+          for tier in $(jq -r '.[]' <<<"$TIERS"); do
+            lab="labs/$tier/$CLOUD.lab.yaml"
+            meridian lab run "$lab" --junit "results/$CLOUD-$tier.xml" --output json > "results/$CLOUD-$tier.json" || status=1
+            run="$(jq -r '.run // empty' "results/$CLOUD-$tier.json")"
+            runs="$runs $run"
+            meridian lab report --lab "$CLOUD-$tier" >> "$GITHUB_STEP_SUMMARY" || true
+          done
+          echo "runs=$runs" >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+      - name: Sweep this run's resources, whatever happened
+        if: always() && steps.go.outputs.run == 'true'
+        env:
+          RUNS: ${{ steps.labs.outputs.runs }}
+          CLOUD: ${{ matrix.cloud }}
+        run: |
+          status=0
+          for run in $RUNS; do scripts/sweep.sh "$CLOUD" "$run" || status=1; done
+          exit "$status"
+
+      - if: always() && steps.go.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-${{ matrix.cloud }}
+          path: |
+            results/
+            .meridian/lab/**/results.json
+            .meridian/lab/**/swept.json
+          if-no-files-found: ignore

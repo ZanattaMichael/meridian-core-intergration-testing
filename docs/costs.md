@@ -1,0 +1,45 @@
+# Costs
+
+The target is **under US$5 a month** across the three clouds. Free-tier allowances change; check
+each cloud's page before relying on them.
+
+## What is free
+
+| Cloud | The suite uses | Free allowance | Source |
+|---|---|---|---|
+| AWS | VPC, subnet, security group, route table | always free | [AWS Free Tier](https://aws.amazon.com/free/) |
+| AWS | S3 bucket, empty | free | |
+| AWS | `t3.micro` VM, 8 GB gp3 root | free-tier eligible; accounts opened since July 2025 get credits (up to $200 for 6 months) instead of 12 months free | [Free Tier FAQ](https://aws.amazon.com/free/faqs/), [EC2 free tier](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html) |
+| Azure | virtual network, subnet, NSG | always free | [Azure free services](https://azure.microsoft.com/pricing/free-services) |
+| Azure | storage account (LRS), empty | 5 GB LRS free for 12 months; pennies after | |
+| Azure | `Standard_B1s` VM + P6 managed disk | 750 hours a month for 12 months | [Azure free VMs](https://azure.microsoft.com/free/virtual-machines/) |
+| Google Cloud | VPC network, subnet, firewall rules | free | [Free features](https://cloud.google.com/free/docs/free-cloud-features) |
+| Google Cloud | Cloud Storage bucket, empty | 5 GB-months in US regions, always free | |
+| Google Cloud | `e2-micro` VM | one a month, always free, in `us-west1`, `us-central1` or `us-east1` only | [Compute free tier](https://cloud.google.com/free/docs/compute-getting-started) |
+| GitHub | Actions minutes | free for a public repository | |
+
+## What can cost
+
+| Item | Why | Held down by |
+|---|---|---|
+| Public IPv4 on AWS ($0.005/hour each) | any public address | none are made; the role is denied them |
+| NAT gateways ($0.045/hour + data) | private egress | none are made; denied on AWS |
+| A VM left up | a failed destroy | lab sweep, the run's tag sweep, `sweep.yml` every 6 hours, expiry 90 minutes |
+| Larger VMs | a document change | AWS role allows only `t3.micro`/`t2.micro`; sizes are pinned in the documents |
+| Google Cloud boot disk | `pd-balanced` for the VM's lifetime only | minutes per week |
+| Cloud Asset API calls | the Google Cloud tag sweep | free quota |
+
+A compute run keeps each VM up for about 5 to 10 minutes. Five VM cells weekly is under 4 VM-hours
+a month: inside every free allowance, and cents after it.
+
+## Guards
+
+| Guard | Where |
+|---|---|
+| Budget with alerts at 50%, 80%, 100% forecast | AWS (`cloud/aws/bootstrap.yaml`), Azure (`cloud/azure/bootstrap.sh`), Google Cloud (console, see [cloud setup](cloud-setup.md#google-cloud)) |
+| One region; free-tier instance types; no public addresses | AWS role policy |
+| One resource group | Azure: Contributor on `meridian-e2e` only |
+| One project, listed APIs, listed roles | Google Cloud |
+| Cells one at a time | each lab's `concurrency: 1` |
+| Compute weekly, not nightly | `e2e.yml` schedule |
+| Approvals | add required reviewers to the `cloud-e2e` environment to approve each run |

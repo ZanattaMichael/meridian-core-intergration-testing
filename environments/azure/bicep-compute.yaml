@@ -1,0 +1,57 @@
+# Compute on Azure through bicep: one free-tier-sized VM (Standard_B1s)
+# in a private subnet. No public address: it is reachable only from inside
+# the network. Run on demand, not on every schedule.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: azure-bicep-compute
+  labels:
+    cloud: azure
+    target: bicep
+    tier: compute
+spec:
+  target: bicep
+  resources:
+    - id: target
+      type: deployment
+      params:
+        resourceGroup: "${{ env('E2E_AZURE_RESOURCE_GROUP', 'meridian-e2e') }}"
+
+    - id: net
+      type: network
+      params:
+        name: "mer-${{ meridian.run.id }}-net"
+        cidr: 10.61.0.0/16
+
+    - id: internal
+      type: subnet
+      params:
+        name: "mer-${{ meridian.run.id }}-internal"
+        network: ${net}
+        cidr: 10.61.1.0/24
+
+    # Internal only: SSH from inside the network, and traffic out to it.
+    - id: internal_fw
+      type: firewall
+      params:
+        name: "mer-${{ meridian.run.id }}-internal"
+        network: ${net}
+        rules:
+          - {port: "22", cidr: 10.61.0.0/16}
+          - {direction: out, protocol: any, cidr: 10.61.0.0/16}
+
+    - id: vm
+      type: vm
+      params:
+        name: "mer-${{ meridian.run.id }}-vm"
+        subnet: ${internal}
+        firewalls: ["${internal_fw}"]
+        size: Standard_B1s
+        image: {family: ubuntu, version: "24.04"}
+        sshKey: "${{ env('E2E_SSH_PUBLIC_KEY', 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCy3ccG4bHhpvuPdv4+wFBzkP+U7qF4nTg+rghAkKjOLbSJa/yUPZ0EwpJaXm+rtItFerUJK41JH4bArOJJazkHMdWR6iXYQtu5BB/CZALQHiS0LYg5zUhKMxISCESlzNDWFBza28pPjfpj3gnmrPc8D1bAsnKSaHGOffZxtJ62q3Rq0ESwzN/9ahvaiBW707kT/9NC9GqMcSk1HS1Z7Wz6sJEiCC/qIfbS3TAjJ+SloXlTC8+FIdptsxJ3KgWczg4q6Z1aiv9agASdEXMJTo+sUNt7C6qNKY1W03VxFf0cj59Zh6YIo2/ZQ1NyyUOB3rO2U2pbVGLaTvEnF6GSc0TH offline-compile-only') }}"
+
+  outputs:
+    - name: vm_id
+      value: ${vm.id}
+    - name: private_address
+      value: ${vm.privateAddress}

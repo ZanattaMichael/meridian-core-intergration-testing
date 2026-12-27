@@ -1,0 +1,60 @@
+# Compute on AWS through terraform: one free-tier-sized VM (t3.micro)
+# in a private subnet. No public address: it is reachable only from inside
+# the network. Run on demand, not on every schedule.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: aws-terraform-compute
+  labels:
+    cloud: aws
+    target: terraform
+    tier: compute
+spec:
+  target: terraform
+  settings:
+    cloud: aws
+  resources:
+    - id: aws
+      type: provider
+      params:
+        source: hashicorp/aws
+        version: "~> 5.0"
+        region: "${{ env('E2E_AWS_REGION', 'us-east-1') }}"
+
+    - id: net
+      type: network
+      params:
+        name: "mer-${{ meridian.run.id }}-net"
+        cidr: 10.60.0.0/16
+
+    - id: internal
+      type: subnet
+      params:
+        name: "mer-${{ meridian.run.id }}-internal"
+        network: ${net}
+        cidr: 10.60.1.0/24
+
+    # Internal only: SSH from inside the network, and traffic out to it.
+    - id: internal_fw
+      type: firewall
+      params:
+        name: "mer-${{ meridian.run.id }}-internal"
+        network: ${net}
+        rules:
+          - {port: "22", cidr: 10.60.0.0/16}
+          - {direction: out, protocol: any, cidr: 10.60.0.0/16}
+
+    - id: vm
+      type: vm
+      params:
+        name: "mer-${{ meridian.run.id }}-vm"
+        subnet: ${internal}
+        firewalls: ["${internal_fw}"]
+        size: t3.micro
+        image: {family: ubuntu, version: "24.04"}
+
+  outputs:
+    - name: vm_id
+      value: ${vm.id}
+    - name: private_address
+      value: ${vm.privateAddress}

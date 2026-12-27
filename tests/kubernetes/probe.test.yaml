@@ -1,0 +1,26 @@
+# The probe application on a Kubernetes cluster (kind in CI): PostgreSQL, two
+# probes and the Job that interrogates them. The apply fails unless every
+# required case passes; destroy removes the namespace.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: kubernetes-probe
+spec:
+  documents: ../../environments/kubernetes/probe.yaml
+  cases:
+    - name: "compile: kubernetes probe"
+      expect:
+        kubernetes-probe:
+          outcome: compiled
+          files:
+            manifests.yaml:
+              contains: ["kind: Job", "type: ClusterIP"]
+              notContains: [LoadBalancer, NodePort]
+
+    - name: "local: kubernetes probe"
+      run: lifecycle
+      phases:
+        verify: {drift: none}
+      timeout: 15m
+      expect:
+        kubernetes-probe: {outcome: applied}

@@ -1,0 +1,11 @@
+# Azure, free tier. One cell per lifecycle case. Cells run one
+# at a time: AWS allows five VPCs a region, and one at a time keeps the
+# number of billable resources up at once to the smallest.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: azure-free
+spec:
+  environments: [../../tests/azure/free.test.yaml]
+  concurrency: 1
+  expiry: 2h

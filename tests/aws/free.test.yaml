@@ -1,0 +1,54 @@
+# AWS, free tier: provision, verify (outputs, and a second
+# plan that changes nothing), destroy.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: aws-free
+spec:
+  documents:
+    - ../../environments/aws/terraform-free.yaml
+    - ../../environments/aws/opentofu-free.yaml
+    - ../../environments/aws/cloudformation-free.yaml
+  cases:
+    # Offline: no cloud, no tool. Runs on every pull request.
+    - name: "compile: every aws free document"
+      expect:
+        aws-terraform-free: {outcome: compiled}
+        aws-opentofu-free: {outcome: compiled}
+        aws-cloudformation-free: {outcome: compiled}
+
+    - name: "free: terraform"
+      run: lifecycle
+      select: target=terraform
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        aws-terraform-free: {outcome: applied}
+      assert:
+        - stages['aws-terraform-free'].outputs.network_id != ''
+        - stages['aws-terraform-free'].outputs.store_id != ''
+
+    - name: "free: opentofu"
+      run: lifecycle
+      select: target=opentofu
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        aws-opentofu-free: {outcome: applied}
+      assert:
+        - stages['aws-opentofu-free'].outputs.network_id != ''
+        - stages['aws-opentofu-free'].outputs.store_id != ''
+
+    - name: "free: cloudformation"
+      run: lifecycle
+      select: target=cloudformation
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        aws-cloudformation-free: {outcome: applied}
+      assert:
+        - stages['aws-cloudformation-free'].outputs.network_id != ''
+        - stages['aws-cloudformation-free'].outputs.store_id != ''
