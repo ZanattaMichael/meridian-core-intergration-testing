@@ -14,7 +14,7 @@ notice.
 | cloud-init | local: an Ubuntu 24.04 cloud image booted in QEMU | PostgreSQL, the probe, on first boot | `cloud-init schema` on plan; the boot reports no error and the probe's `check` passed | ready; not a lab cell (a lifecycle case refuses a target that cannot destroy) |
 | cloudformation | cloud: AWS free and compute | VPC, subnet, security group, S3; + a `t3.micro` VM | outputs, no drift, destroy, sweep | waits on accounts |
 | docker | local (Compose) | PostgreSQL, the probe | the probe's `check` as the healthcheck; the apply waits for healthy | ready (passed locally) |
-| dsc | local (Windows runner): DSC v2 through DscPipelineRunner, DSC v3 | an environment variable, registry values | provision, no drift, destroy | ready; a cloud Windows VM is next ([roadmap](roadmap.md)) |
+| dsc | local (Windows runner): DSC v2 through DscPipelineRunner, DSC v3 | an environment variable, registry values | provision, no drift, destroy | v3 passes; v2 destroy of a registry value fails, a known failure ([#412](https://github.com/ZanattaMichael/meridian-core/issues/412)); a cloud Windows VM is next ([roadmap](roadmap.md)) |
 | helm | local (kind) | PostgreSQL, the probe, as one release | the probe's `check` as the readiness probe; the release waits | ready |
 | kubernetes | local (kind) | PostgreSQL, two probes, the check Job | the Job inside the apply (dependsOn waves) | ready; drift on the Secret is a known failure ([#407](https://github.com/ZanattaMichael/meridian-core/issues/407)) |
 | opentofu | cloud: all three free tiers | the free set | outputs, no drift, destroy, sweep | waits on accounts |
@@ -23,7 +23,7 @@ notice.
 | podman | local (Quadlet, system scope) | PostgreSQL, the probe | a oneshot check unit; its start fails the apply unless `check` passes | ready |
 | pulumi | local (random provider, file backend); cloud: AWS and Azure free tier | random values; the free set | outputs, no drift, destroy | local: ready; cloud: waits on accounts |
 | puppet | local (gem) | PostgreSQL, the probe | the probe's `check` inside the apply | ready |
-| salt | local (salt-call, masterless) | PostgreSQL, the probe | the probe's `check` inside the apply | ready |
+| salt | local (salt-call, masterless) | PostgreSQL, the probe | the probe's `check` inside the apply | provision and drift pass; destroy fails, a known failure ([#411](https://github.com/ZanattaMichael/meridian-core/issues/411)) |
 | terraform | cloud: all three free and compute tiers | the free set; + a VM each | outputs, no drift, destroy, sweep; Ansible on the VM | waits on accounts |
 
 ## Not yet tested live

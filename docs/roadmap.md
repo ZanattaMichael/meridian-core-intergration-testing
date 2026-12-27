@@ -19,4 +19,6 @@
 | Google Cloud networks, subnets and firewalls take no labels | the tag sweep cannot find them | `scripts/sweep-gcp-networks.sh` by name |
 | A lifecycle case refuses a target that cannot destroy (packer, cloud-init) | they are not lab cells | `meridian test` plan cases plus `meridian apply` in the `packer` and `cloud-init` jobs |
 | A Kubernetes Secret with `stringData` always plans as an update ([#407](https://github.com/ZanattaMichael/meridian-core/issues/407)) | the kubernetes cell's drift check fails | `known-failures.json`, for that one resource |
+| Salt destroy applies `<sls>.destroy`, which Salt reads as a directory ([#411](https://github.com/ZanattaMichael/meridian-core/issues/411)) | the salt cell's destroy fails | `known-failures.json` with `destroyMayFail` (the runner is thrown away) |
+| DSC v2 destroy of a `PSDscResources/Registry` resource fails ([#412](https://github.com/ZanattaMichael/meridian-core/issues/412)) | the dsc v2 cell's destroy fails | as above |
 | Probes (meridian-core issue 223) | Meridian cannot call an HTTP endpoint in `verify` | the check Job inside the apply; the probe's schema is ready for 223 to read |

@@ -52,7 +52,7 @@ if [ "$status" -ne 0 ]; then
   ssh_vm sudo tail -60 /var/log/cloud-init-output.log || true
   exit 1
 fi
-ssh_vm test -f /var/lib/meridian-probe/.checked
+ssh_vm sudo test -f /var/lib/meridian-probe/.checked
 ssh_vm curl -fsS http://127.0.0.1:8080/v1/report
 echo
 echo "cloud-init applied the document on first boot and the probe's check passed"

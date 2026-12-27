@@ -6,6 +6,22 @@
       "failure": "^verify: document \"kubernetes-probe\": drift: none, and a plan after provision would change: update db_secret$",
       "issue": "https://github.com/ZanattaMichael/meridian-core/issues/407",
       "why": "a Secret with stringData always plans as an update"
+    },
+    {
+      "lab": "local-host-salt",
+      "cell": "host-salt: local: salt host",
+      "failure": "^destroy: (document \"host_salt\" failed: salt-call could not compile the state file|what is left is recorded in )",
+      "issue": "https://github.com/ZanattaMichael/meridian-core/issues/411",
+      "why": "salt destroy applies <sls>.destroy, which Salt reads as a directory",
+      "destroyMayFail": true
+    },
+    {
+      "lab": "local-host-dsc",
+      "cell": "host-dsc: local: dsc v2",
+      "failure": "^destroy: (document \"host_dsc_v2\" failed: DscPipelineRunner could not remove \"marker\"|what is left is recorded in )",
+      "issue": "https://github.com/ZanattaMichael/meridian-core/issues/412",
+      "why": "destroy of a DSC v2 PSDscResources/Registry resource cannot find a path",
+      "destroyMayFail": true
     }
   ]
 }
