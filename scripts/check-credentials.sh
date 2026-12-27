@@ -51,7 +51,7 @@ case "$cloud" in
     # shellcheck disable=SC2016 # a literal JSON key
     echo '{"$schema":"https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#","contentVersion":"1.0.0.0","resources":[]}' >"$tmpl"
     try "deploy to the group (what-if)" az deployment group what-if --resource-group "$E2E_AZURE_RESOURCE_GROUP" --template-file "$tmpl" --no-pretty-print
-    try "list tagged resources (sweep)" az resource list --resource-group "$E2E_AZURE_RESOURCE_GROUP" --tag meridian-lab-run
+    try "list tagged resources (sweep)" az resource list --resource-group "$E2E_AZURE_RESOURCE_GROUP" --query "[?tags.\"meridian-lab-run\" != null].id" -o tsv
     ;;
   gcp)
     try "identity (auth list)" gcloud auth list --filter=status:ACTIVE --format='value(account)'
