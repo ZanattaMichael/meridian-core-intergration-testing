@@ -16,6 +16,7 @@ theme:
 nav:
   - Home: index.md
   - Design: design.md
+  - Coverage: coverage.md
   - Cloud setup: cloud-setup.md
   - Costs: costs.md
   - Running: running.md

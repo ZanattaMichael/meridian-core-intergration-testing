@@ -2,13 +2,11 @@
 
 | Phase | What | Waits on |
 |---|---|---|
-| 1 (this) | Free tier on AWS, Azure, Google Cloud through every IaC target that compiles the common types; VMs weekly; probe + PostgreSQL on kind; sweeps; docs | the owner's cloud setup ([cloud setup](cloud-setup.md)) |
-| 2 | The probe on the cloud VMs: cloud-init installs it, runs `check` against itself and a database, and prints the report to the serial console, which the job reads (`get-console-output`, boot diagnostics, `get-serial-port-output`). Internal only | a `userData` param on the common `vm` type, or native types beside it |
-| 2 | Docker and Podman targets: the probe and PostgreSQL by Compose and Quadlet on the runner | |
-| 2 | Configuration management (Ansible, Salt, Puppet/OpenVox, Chef) on the VMs over SSH | a private path in: AWS SSM, Azure Bastion developer SKU, Google IAP TCP forwarding (free), or public addresses later |
+| 1 (this) | Every target live: CM tools, DSC, containers, Helm, Packer, cloud-init and Pulumi on the runners; the IaC targets on the free tiers; VMs weekly with Ansible over a private route on AWS and Google Cloud ([coverage](coverage.md)) | the owner's cloud setup ([cloud setup](cloud-setup.md)) |
+| 2 | DSC on a cloud Windows VM (AWS `t3.micro` Windows, free tier), Meridian run on the VM over EC2 Instance Connect | |
+| 2 | The other CM tools on cloud VMs | packages copied over the tunnel, or a Packer-built image |
 | 3 | Managed databases on free offers (RDS `db.t4g.micro` 12 months, Azure SQL Database free offer) used by the probe | Meridian types or native types for them, and sweep deletes for them |
 | 3 | Managed Kubernetes (GKE zonal cluster: control plane free for one; AKS free tier control plane) with Helm | budget for nodes |
-| 3 | Pulumi on AWS and Azure (local file backend) | |
 | 3 | Fault catalogue on real targets: break a cell and expect `meridian diagnose` to name it | meridian-core issue 237's real-target faults |
 | 3 | Public addresses, behind a firewall rule for the runner's address | owner decision |
 
@@ -19,4 +17,8 @@
 | `lab sweep --by-tag --provider azure` takes only a client secret | the suite signs in by federation only | `scripts/sweep-azure.sh` with the job's `az` sign-in |
 | `meridian lint` refuses `tags` on common types that `compile` accepts | explicit tags fail lint | relying on the lab's own tags |
 | Google Cloud networks, subnets and firewalls take no labels | the tag sweep cannot find them | `scripts/sweep-gcp-networks.sh` by name |
+| A lifecycle case refuses a target that cannot destroy (packer, cloud-init) | they are not lab cells | `meridian test` plan cases plus `meridian apply` in the `packer` and `cloud-init` jobs |
+| A Kubernetes Secret with `stringData` always plans as an update ([#407](https://github.com/ZanattaMichael/meridian-core/issues/407)) | the kubernetes cell's drift check fails | `known-failures.json`, for that one resource |
+| Salt destroy applies `<sls>.destroy`, which Salt reads as a directory ([#411](https://github.com/ZanattaMichael/meridian-core/issues/411)) | the salt cell's destroy fails | `known-failures.json` with `destroyMayFail` (the runner is thrown away) |
+| DSC v2 destroy of a `PSDscResources/Registry` resource fails ([#412](https://github.com/ZanattaMichael/meridian-core/issues/412)) | the dsc v2 cell's destroy fails | as above |
 | Probes (meridian-core issue 223) | Meridian cannot call an HTTP endpoint in `verify` | the check Job inside the apply; the probe's schema is ready for 223 to read |

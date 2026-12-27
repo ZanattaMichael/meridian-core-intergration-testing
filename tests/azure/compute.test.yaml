@@ -8,28 +8,31 @@ spec:
   documents:
     - ../../environments/azure/terraform-compute.yaml
     - ../../environments/azure/bicep-compute.yaml
+    - ../../environments/azure/ansible-compute.yaml
   cases:
     # Offline: no cloud, no tool. Runs on every pull request.
     - name: "compile: every azure compute document"
       expect:
         azure-terraform-compute: {outcome: compiled}
         azure-bicep-compute: {outcome: compiled}
+        azure_ansible_compute: {outcome: deferred}
 
     - name: "compute: terraform"
       run: lifecycle
-      select: target=terraform
+      select: cell=terraform
       phases:
         verify: {drift: none}
       timeout: 30m
       expect:
         azure-terraform-compute: {outcome: applied}
+        azure_ansible_compute: {outcome: applied}
       assert:
         - stages['azure-terraform-compute'].outputs.vm_id != ''
         - startsWith(stages['azure-terraform-compute'].outputs.private_address, '10.61.1.')
 
     - name: "compute: bicep"
       run: lifecycle
-      select: target=bicep
+      select: cell=bicep
       phases:
         verify: {drift: none}
       timeout: 30m

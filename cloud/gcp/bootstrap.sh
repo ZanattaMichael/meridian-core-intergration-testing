@@ -22,14 +22,16 @@ gcloud config set project "$project" >/dev/null
 number="$(gcloud projects describe "$project" --format='value(projectNumber)')"
 
 gcloud services enable compute.googleapis.com storage.googleapis.com cloudasset.googleapis.com \
-  iamcredentials.googleapis.com sts.googleapis.com cloudresourcemanager.googleapis.com
+  iamcredentials.googleapis.com sts.googleapis.com cloudresourcemanager.googleapis.com \
+  iap.googleapis.com
 
 gcloud iam service-accounts describe "$sa@$project.iam.gserviceaccount.com" >/dev/null 2>&1 ||
   gcloud iam service-accounts create "$sa" --display-name "meridian end-to-end suite"
 email="$sa@$project.iam.gserviceaccount.com"
 
 for role in roles/compute.networkAdmin roles/compute.securityAdmin roles/compute.instanceAdmin.v1 \
-            roles/storage.admin roles/cloudasset.viewer roles/serviceusage.serviceUsageConsumer; do
+            roles/storage.admin roles/cloudasset.viewer roles/serviceusage.serviceUsageConsumer \
+            roles/iap.tunnelResourceAccessor; do
   gcloud projects add-iam-policy-binding "$project" --member "serviceAccount:$email" --role "$role" \
     --condition=None >/dev/null
 done

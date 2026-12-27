@@ -1,0 +1,25 @@
+# DSC v3 (the dsc command) on a Windows machine, through DscPipelineRunner: a
+# registry value.
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: host_dsc_v3
+  labels:
+    cloud: local
+    target: dsc
+    engine: v3
+spec:
+  target: dsc
+  targetVersion: "3"
+  targetHost:
+    from: inline
+    host: localhost
+  resources:
+    - id: marker
+      type: Microsoft.Windows/Registry
+      params:
+        keyPath: HKCU\Software\MeridianE2E
+        valueName: run
+        valueData:
+          String: "${{ meridian.run.id }}"
+        _exist: true

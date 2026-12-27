@@ -1,0 +1,68 @@
+# The probe app and PostgreSQL on Docker Compose, on the runner. The api's
+# healthcheck is the probe's own check, and the apply waits for every
+# service to be healthy, so the apply fails unless every case passes.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: containers-docker
+  labels:
+    cloud: local
+    target: docker
+spec:
+  target: docker
+  secrets:
+    - name: db_password
+      from: env
+      key: E2E_DB_PASSWORD
+  resources:
+    - id: project
+      type: project
+      params:
+        name: "mer-${{ replace(meridian.run.id, '.', '-') }}"
+        wait_timeout: 180
+
+    - id: backend
+      type: network
+      params: {}
+
+    - id: postgres
+      type: service
+      params:
+        image: postgres:17-alpine
+        environment:
+          POSTGRES_USER: probe
+          POSTGRES_DB: probe
+          POSTGRES_PASSWORD: ${{ secret.db_password }}
+        healthcheck:
+          test: [CMD, pg_isready, -U, probe, -d, probe]
+          interval: 3s
+          retries: 30
+        networks: ["${backend}"]
+
+    - id: api
+      type: service
+      params:
+        image: "${{ env('E2E_PROBE_IMAGE', 'ghcr.io/zanattamichael/meridian-probe:latest') }}"
+        pull_policy: missing
+        environment:
+          PROBE_SERVICE_NAME: probe-api
+          PROBE_PLATFORM: docker
+          PROBE_DATA_DIR: /tmp
+          PROBE_DNS_NAMES: postgres
+          PROBE_DATABASE_URL: host=postgres user=probe dbname=probe
+          PROBE_DATABASE_PASSWORD: ${{ secret.db_password }}
+          TIER: api
+          PROBE_EXPECT_ENV_TIER: api
+        tmpfs: ["/tmp:mode=1777"]
+        healthcheck:
+          test: [CMD, /meridian-probe, check, --url, "http://127.0.0.1:8080", --require, "config,filesystem,dns,database"]
+          interval: 3s
+          retries: 40
+        networks: ["${backend}"]
+        ports: ["127.0.0.1::8080"]
+      dependsOn:
+        - resource: postgres
+
+  outputs:
+    - name: api_url
+      value: http://127.0.0.1:${api.port.8080}

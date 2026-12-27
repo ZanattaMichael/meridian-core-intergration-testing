@@ -1,0 +1,20 @@
+# chef configures the probe application and PostgreSQL on the runner's own
+# machine, then destroys what it made.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: host-chef
+spec:
+  documents: ../../environments/hosts/chef.yaml
+  cases:
+    - name: "compile: chef host"
+      expect:
+        host_chef: {outcome: compiled}
+
+    - name: "local: chef host"
+      run: lifecycle
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        host_chef: {outcome: applied}

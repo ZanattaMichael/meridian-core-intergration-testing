@@ -1,0 +1,20 @@
+# On the runner: the probe app and PostgreSQL as Podman Quadlet units. The check unit is a
+# oneshot service, so the apply fails unless every case passes.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: containers-podman
+spec:
+  documents: ../../environments/containers/podman.yaml
+  cases:
+    - name: "compile: podman probe"
+      expect:
+        containers-podman: {outcome: compiled}
+
+    - name: "local: podman probe"
+      run: lifecycle
+      phases:
+        verify: {drift: none}
+      timeout: 15m
+      expect:
+        containers-podman: {outcome: applied}

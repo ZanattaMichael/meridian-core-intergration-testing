@@ -8,6 +8,7 @@ metadata:
     cloud: azure
     target: bicep
     tier: free
+    cell: bicep
 spec:
   target: bicep
   resources:

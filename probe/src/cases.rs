@@ -193,7 +193,20 @@ async fn database(config: &Config) -> Found {
     let Some(url) = &config.database_url else {
         return found(Status::Skip, "PROBE_DATABASE_URL is not set", json!({}));
     };
-    match tokio::time::timeout(LIMIT * 2, roundtrip(url)).await {
+    let mut pg: tokio_postgres::Config = match url.parse() {
+        Ok(pg) => pg,
+        Err(_) => {
+            return found(
+                Status::Fail,
+                "PROBE_DATABASE_URL is not a PostgreSQL connection string",
+                json!({}),
+            );
+        }
+    };
+    if let Some(password) = &config.database_password {
+        pg.password(password.as_bytes());
+    }
+    match tokio::time::timeout(LIMIT * 2, roundtrip(&pg)).await {
         Ok(Ok(details)) => found(
             Status::Pass,
             "a row was written, read back and removed",
@@ -208,9 +221,10 @@ async fn database(config: &Config) -> Found {
     }
 }
 
-async fn roundtrip(url: &str) -> Result<Value, String> {
+async fn roundtrip(pg: &tokio_postgres::Config) -> Result<Value, String> {
     let connected = Instant::now();
-    let (client, connection) = tokio_postgres::connect(url, tokio_postgres::NoTls)
+    let (client, connection) = pg
+        .connect(tokio_postgres::NoTls)
         .await
         // The error text can name the host, never the password.
         .map_err(|e| format!("could not connect: {e}"))?;
@@ -354,6 +368,25 @@ mod tests {
         let r = run("database", &c, Instant::now()).await.unwrap();
         assert_eq!(r.status, Status::Fail);
         assert!(!r.message.contains("hunter2") && !r.details.to_string().contains("hunter2"));
+    }
+
+    #[tokio::test]
+    async fn database_password_kept_apart_is_used_and_never_reported() {
+        let c = cfg(&[
+            ("PROBE_DATABASE_URL", "host=127.0.0.1 port=1 user=x"),
+            ("PROBE_DATABASE_PASSWORD", "hunter2"),
+        ]);
+        assert_eq!(c.database_password.as_deref(), Some("hunter2"));
+        let r = run("database", &c, Instant::now()).await.unwrap();
+        assert_eq!(r.status, Status::Fail);
+        assert!(!r.message.contains("hunter2") && !r.details.to_string().contains("hunter2"));
+    }
+
+    #[tokio::test]
+    async fn database_url_that_does_not_parse_fails() {
+        let c = cfg(&[("PROBE_DATABASE_URL", "postgres://[::1")]);
+        let r = run("database", &c, Instant::now()).await.unwrap();
+        assert_eq!(r.status, Status::Fail);
     }
 
     #[tokio::test]

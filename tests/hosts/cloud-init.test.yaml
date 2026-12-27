@@ -1,0 +1,18 @@
+# cloud-init: a lifecycle case refuses a target that cannot destroy, so the
+# plan case runs the real `cloud-init schema`, and the hosts workflow applies
+# the document and boots the seed (scripts/boot-cloud-init.sh).
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: host-cloud-init
+spec:
+  documents: ../../environments/hosts/cloud-init.yaml
+  cases:
+    - name: "compile: cloud-init host"
+      expect:
+        host_cloud_init: {outcome: compiled}
+
+    - name: "local: cloud-init schema"
+      run: plan
+      expect:
+        host_cloud_init: {outcome: planned}

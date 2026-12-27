@@ -1,0 +1,32 @@
+# DSC on a Windows machine (GitHub's Windows runner), both engines.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: host-dsc
+spec:
+  documents:
+    - ../../environments/hosts/dsc-v2.yaml
+    - ../../environments/hosts/dsc-v3.yaml
+  cases:
+    - name: "compile: dsc host"
+      expect:
+        host_dsc_v2: {outcome: compiled}
+        host_dsc_v3: {outcome: compiled}
+
+    - name: "local: dsc v2"
+      run: lifecycle
+      select: engine=v2
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        host_dsc_v2: {outcome: applied}
+
+    - name: "local: dsc v3"
+      run: lifecycle
+      select: engine=v3
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        host_dsc_v3: {outcome: applied}

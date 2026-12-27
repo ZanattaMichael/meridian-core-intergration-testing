@@ -1,0 +1,9 @@
+# chef on the runner's own machine: costs nothing.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: local-host-chef
+spec:
+  environments: [../../tests/hosts/chef.test.yaml]
+  concurrency: 1
+  expiry: 1h

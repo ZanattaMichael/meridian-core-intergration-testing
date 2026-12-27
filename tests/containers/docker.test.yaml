@@ -1,0 +1,20 @@
+# On the runner: the probe app and PostgreSQL on Docker Compose. The api's healthcheck is the
+# probe's own check and the apply waits for it, so the apply fails unless every case passes.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: containers-docker
+spec:
+  documents: ../../environments/containers/docker.yaml
+  cases:
+    - name: "compile: docker probe"
+      expect:
+        containers-docker: {outcome: compiled}
+
+    - name: "local: docker probe"
+      run: lifecycle
+      phases:
+        verify: {drift: none}
+      timeout: 15m
+      expect:
+        containers-docker: {outcome: applied}

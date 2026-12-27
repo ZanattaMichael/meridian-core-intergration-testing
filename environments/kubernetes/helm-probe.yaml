@@ -1,0 +1,136 @@
+# The probe application as one Helm release: PostgreSQL and the API probe.
+# The probe's readiness check is its own full check (database included), and
+# the release waits for readiness, so the apply fails unless every case
+# passes. Everything is ClusterIP.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: helm-probe
+  labels:
+    cloud: local
+    target: helm
+spec:
+  target: helm
+  secrets:
+    - name: db_password
+      from: env
+      key: E2E_DB_PASSWORD
+  resources:
+    - id: values
+      type: values
+      params:
+        image: "${{ env('E2E_PROBE_IMAGE', 'ghcr.io/zanattamichael/meridian-probe:latest') }}"
+        dbPassword: ${{ secret.db_password }}
+
+    - id: release
+      type: release
+      params:
+        name: probe
+        namespace: "mer-helm-${{ meridian.run.id }}"
+        createNamespace: true
+        wait: true
+        timeout: 5m
+
+    - id: db_secret
+      type: v1/Secret
+      params:
+        metadata:
+          name: probe-db
+        stringData:
+          password: ${values.dbPassword}
+
+    - id: postgres
+      type: apps/v1/Deployment
+      params:
+        metadata:
+          name: postgres
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: {app: postgres}
+          template:
+            metadata:
+              labels: {app: postgres}
+            spec:
+              containers:
+                - name: postgres
+                  image: postgres:17-alpine
+                  env:
+                    - {name: POSTGRES_USER, value: probe}
+                    - {name: POSTGRES_DB, value: probe}
+                    - name: POSTGRES_PASSWORD
+                      valueFrom:
+                        secretKeyRef: {name: probe-db, key: password}
+                  ports:
+                    - containerPort: 5432
+                  readinessProbe:
+                    exec:
+                      command: [pg_isready, -U, probe, -d, probe]
+                    periodSeconds: 3
+
+    - id: postgres_svc
+      type: v1/Service
+      params:
+        metadata:
+          name: postgres
+        spec:
+          type: ClusterIP
+          selector: {app: postgres}
+          ports:
+            - port: 5432
+
+    - id: api
+      type: apps/v1/Deployment
+      params:
+        metadata:
+          name: probe-api
+        spec:
+          replicas: 2
+          selector:
+            matchLabels: {app: probe-api}
+          template:
+            metadata:
+              labels: {app: probe-api}
+            spec:
+              containers:
+                - name: probe
+                  image: ${values.image}
+                  imagePullPolicy: IfNotPresent
+                  env:
+                    - {name: PROBE_SERVICE_NAME, value: probe-api}
+                    - {name: PROBE_PLATFORM, value: helm}
+                    - {name: PROBE_DATA_DIR, value: /data}
+                    - {name: PROBE_DNS_NAMES, value: postgres}
+                    - {name: TIER, value: api}
+                    - {name: PROBE_EXPECT_ENV_TIER, value: api}
+                    - {name: PROBE_DATABASE_URL, value: host=postgres user=probe dbname=probe}
+                    - name: PROBE_DATABASE_PASSWORD
+                      valueFrom:
+                        secretKeyRef: {name: probe-db, key: password}
+                  ports:
+                    - containerPort: 8080
+                  readinessProbe:
+                    exec:
+                      command: [/meridian-probe, check, --url, "http://127.0.0.1:8080", --require, "config,filesystem,dns,database"]
+                    periodSeconds: 5
+                    timeoutSeconds: 10
+                  volumeMounts:
+                    - {name: data, mountPath: /data}
+              volumes:
+                - name: data
+                  emptyDir: {}
+
+    - id: api_svc
+      type: v1/Service
+      params:
+        metadata:
+          name: probe-api
+        spec:
+          type: ClusterIP
+          selector: {app: probe-api}
+          ports:
+            - {port: 8080, targetPort: 8080}
+
+  outputs:
+    - name: ready_replicas
+      value: ${api.status.readyReplicas}

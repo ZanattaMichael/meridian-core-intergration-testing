@@ -1,0 +1,20 @@
+# ansible configures the probe application and PostgreSQL on the runner's own
+# machine, then destroys what it made.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: host-ansible
+spec:
+  documents: ../../environments/hosts/ansible.yaml
+  cases:
+    - name: "compile: ansible host"
+      expect:
+        host_ansible: {outcome: compiled}
+
+    - name: "local: ansible host"
+      run: lifecycle
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        host_ansible: {outcome: applied}

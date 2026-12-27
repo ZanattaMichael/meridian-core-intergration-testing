@@ -123,6 +123,25 @@ Resources:
                   - ssm:GetParameter
                   - ssm:GetParameters
                 Resource: "*"
+              - Sid: PrivateRoute
+                # EC2 Instance Connect Endpoint: SSH to a VM with no public
+                # address, free. One endpoint per VPC, made and destroyed per run.
+                Effect: Allow
+                Action:
+                  - ec2:CreateInstanceConnectEndpoint
+                  - ec2:DeleteInstanceConnectEndpoint
+                  - ec2:DescribeInstanceConnectEndpoints
+                  - ec2:CreateNetworkInterface
+                  - ec2:DescribeNetworkInterfaces
+                  - ec2-instance-connect:OpenTunnel
+                Resource: "*"
+              - Sid: PrivateRouteServiceRole
+                Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    iam:AWSServiceName: ec2-instance-connect.amazonaws.com
               - Sid: ObjectStores
                 Effect: Allow
                 Action: s3:*

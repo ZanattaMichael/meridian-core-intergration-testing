@@ -11,6 +11,7 @@ when meridian-core asks for a version to be tested.
 | | |
 |---|---|
 | What it tests | [docs/design.md](docs/design.md) |
+| Every target, and where it runs live | [docs/coverage.md](docs/coverage.md) |
 | Setting up AWS, Azure and Google Cloud | [docs/cloud-setup.md](docs/cloud-setup.md) |
 | What it costs and how cost is held down | [docs/costs.md](docs/costs.md) |
 | Running it: here, locally, from meridian-core | [docs/running.md](docs/running.md) |
@@ -23,20 +24,24 @@ when meridian-core asks for a version to be tested.
 | Path | Holds |
 |---|---|
 | `environments/<cloud>/` | Meridian documents, one per cloud, target and tier |
-| `tests/<cloud>/` | `Test` files: an offline compile case, and a lifecycle case per target |
+| `environments/{hosts,containers,kubernetes,local}/` | Documents that run on the runner: CM tools and DSC, Docker, Podman, Packer, Helm, Kubernetes, Pulumi, cloud-init |
+| `tests/<group>/` | `Test` files: an offline compile case, and a lifecycle (or plan) case per target |
 | `labs/<tier>/` | `Lab` files the workflows run: `free`, `compute`, `local` |
 | `probe/` | The probe application (Rust) and its container image |
 | `schemas/` | The probe's result schema, `meridian-probe/v1` |
 | `cloud/` | One-time setup for each cloud: OIDC federation, scoped roles, budgets |
 | `scripts/` | Sweeps, credential checks, log collection |
-| `.github/workflows/` | `validate`, `end-to-end`, `credentials`, `sweep`, `probe-image`, `docs` |
+| `.github/workflows/` | `validate`, `hosts` (every target on the runner), `end-to-end`, `credentials`, `sweep`, `probe-image`, `docs` |
 
 ## Rules
 
 - Every cloud value (account, subscription, project, role, region) is a GitHub secret of the
   `cloud-e2e` environment. Nothing cloud-specific is committed.
 - Sign-in is OIDC federation only: no access keys, client secrets or passwords.
-- Everything is internal: no public IP addresses, load balancers or internet gateways.
+- Everything is internal: no load balancers or internet gateways. VMs are reached through the
+  cloud's identity-based tunnel (EC2 Instance Connect Endpoint, IAP). The one exception, by the
+  owner's choice: the Azure compute VM has a public address that only the running job's own
+  address can reach on SSH.
 - Free tier first; VMs run in the `compute` tier, weekly or on demand.
 - Every resource carries the lab's run and expiry tags and is swept by tag after every run and
   every six hours.

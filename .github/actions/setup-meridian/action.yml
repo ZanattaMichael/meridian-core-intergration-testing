@@ -13,8 +13,25 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Install a release (Windows)
+      if: ${{ !startsWith(inputs.meridian, 'ref:') && runner.os == 'Windows' }}
+      shell: pwsh
+      env:
+        WANT: ${{ inputs.meridian }}
+      run: |
+        $dir = Join-Path $env:RUNNER_TEMP 'meridian'
+        $env:MERIDIAN_INSTALL_DIR = $dir
+        $env:MERIDIAN_NO_PATH = '1'
+        switch -Regex ($env:WANT) {
+          '^latest$' { }
+          '^nightly$' { $env:MERIDIAN_DOWNLOAD_BASE = 'https://github.com/ZanattaMichael/meridian-core/releases/download/nightly' }
+          default { $env:MERIDIAN_VERSION = $env:WANT.TrimStart('v') }
+        }
+        Invoke-RestMethod https://github.com/ZanattaMichael/meridian-core/releases/latest/download/install.ps1 | Invoke-Expression
+        $dir >> $env:GITHUB_PATH
+
     - name: Install a release
-      if: ${{ !startsWith(inputs.meridian, 'ref:') }}
+      if: ${{ !startsWith(inputs.meridian, 'ref:') && runner.os != 'Windows' }}
       shell: bash
       env:
         WANT: ${{ inputs.meridian }}

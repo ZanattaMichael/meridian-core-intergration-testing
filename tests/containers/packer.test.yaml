@@ -1,0 +1,19 @@
+# Packer on the runner: an image of the probe, proved inside the build.
+# A lifecycle case refuses a target that cannot destroy, so the plan case runs
+# the real `packer validate`, and the hosts workflow runs the build itself
+# with `meridian apply` (scripts/apply-kept.sh).
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: containers-packer
+spec:
+  documents: ../../environments/containers/packer.yaml
+  cases:
+    - name: "compile: packer image"
+      expect:
+        containers-packer: {outcome: compiled}
+
+    - name: "local: packer validates"
+      run: plan
+      expect:
+        containers-packer: {outcome: planned}

@@ -13,13 +13,18 @@ The run then sweeps its own state, and the workflow sweeps the cloud by tag.
 
 | Tier | Lab | Cloud | Targets | Resources | Schedule |
 |---|---|---|---|---|---|
-| local | `labs/local/kubernetes.lab.yaml` | kind on the runner | kubernetes | PostgreSQL, two probes, the check Job | every pull request, nightly |
-| free | `labs/free/aws.lab.yaml` | AWS | terraform, opentofu, cloudformation | VPC, private subnet, security group, S3 bucket | nightly (against `nightly`) |
-| free | `labs/free/azure.lab.yaml` | Azure | terraform, opentofu, bicep, arm | virtual network, subnet, NSG, storage account | nightly |
+| local | `labs/local/kubernetes.lab.yaml` | kind on the runner | kubernetes, helm | PostgreSQL, two probes, the check Job; the same as one Helm release | every pull request, nightly |
+| local | `labs/local/host-<tool>.lab.yaml` | the runner (Ubuntu) | ansible, salt, puppet, openvox, chef | PostgreSQL, the probe as a systemd service, its check | every pull request, nightly |
+| local | `labs/local/host-dsc.lab.yaml` | the runner (Windows) | dsc (v2, v3) | an environment variable, registry values | every pull request, nightly |
+| local | `labs/local/containers-<tool>.lab.yaml` | the runner | docker, podman | PostgreSQL and the probe by Compose and Quadlet | every pull request, nightly |
+| local | `labs/local/pulumi.lab.yaml` | the runner | pulumi | the random provider, file backend | every pull request, nightly |
+| local | `hosts.yml` jobs `packer`, `cloud-init` | the runner, QEMU | packer, cloud-init | an image of the probe proved in the build; the probe on an Ubuntu cloud image's first boot | every pull request, nightly |
+| free | `labs/free/aws.lab.yaml` | AWS | terraform, opentofu, cloudformation, pulumi | VPC, private subnet, security group, S3 bucket | nightly (against `nightly`) |
+| free | `labs/free/azure.lab.yaml` | Azure | terraform, opentofu, bicep, arm, pulumi | virtual network, subnet, NSG, storage account | nightly |
 | free | `labs/free/gcp.lab.yaml` | Google Cloud | terraform, opentofu | VPC network, subnet, firewall rules, bucket | nightly |
-| compute | `labs/compute/aws.lab.yaml` | AWS | terraform, cloudformation | the free set + a `t3.micro` VM | Sundays (against `latest`), on demand |
-| compute | `labs/compute/azure.lab.yaml` | Azure | terraform, bicep | the free set + a `Standard_B1s` VM | Sundays, on demand |
-| compute | `labs/compute/gcp.lab.yaml` | Google Cloud | terraform | the free set + an `e2-micro` VM | Sundays, on demand |
+| compute | `labs/compute/aws.lab.yaml` | AWS | terraform + ansible, cloudformation | the free set + a `t3.micro` VM; Ansible installs the probe over EC2 Instance Connect Endpoint | Sundays (against `latest`), on demand |
+| compute | `labs/compute/azure.lab.yaml` | Azure | terraform + ansible, bicep | the free set + a `Standard_B1s` VM; Ansible installs the probe over a public address open to the job only | Sundays, on demand |
+| compute | `labs/compute/gcp.lab.yaml` | Google Cloud | terraform + ansible | the free set + an `e2-micro` VM; Ansible installs the probe over IAP | Sundays, on demand |
 
 The cloud documents use only Meridian's
 [common infrastructure types](https://github.com/ZanattaMichael/meridian-core/blob/main/docs/reference/dsl/common-infrastructure-types.md)
@@ -44,9 +49,21 @@ apply unless every required case passes ([probe](probe.md)).
 | Cloud | How |
 |---|---|
 | AWS | subnets have no `public: true`, so no internet gateway or route; no `address`. The role is denied `AllocateAddress`, `CreateInternetGateway` and `CreateNatGateway` |
-| Azure | no `address`; NSG allows SSH only from the network's own range |
+| Azure | free tier: no `address`, NSG allows SSH only from the network's own range. Compute (terraform): one `address`, NSG allows SSH from the job's own address (`E2E_RUNNER_CIDR`, a /32) only |
 | Google Cloud | no `address`, so no external IP; egress allowed only to the network's own range |
 | Kubernetes | every Service is `ClusterIP`; the compile case refuses `LoadBalancer` and `NodePort` |
+
+## Reaching a VM with no public address
+
+Configuration management reaches the compute VMs over SSH through the cloud's own
+identity-based tunnel, as the SSH `ProxyCommand` `scripts/ssh-proxy.sh`. The VM has no route to
+the internet, so the probe binary is copied from the runner and the VM runs no PostgreSQL.
+
+| Cloud | Route | Cost | Set up by |
+|---|---|---|---|
+| AWS | EC2 Instance Connect Endpoint, made per run in the subnet (`eice`) | free | `aws ec2-instance-connect open-tunnel`; role allows it (`PrivateRoute`) |
+| Google Cloud | IAP TCP forwarding; firewall allows 22 from `35.235.240.0/20` | free | `gcloud compute start-iap-tunnel`; `roles/iap.tunnelResourceAccessor` |
+| Azure | a public address, SSH open to the job's own /32 only (owner's choice; Bastion's free SKU has no native client) | the address: about $0.004/hour | the job reads its address from `checkip.amazonaws.com` |
 
 ## Names and tags
 
@@ -78,5 +95,9 @@ request with no secret:
 | `E2E_SSH_PUBLIC_KEY` | a key made per job, thrown away after | a placeholder key |
 | `E2E_DB_PASSWORD` | `openssl rand` per job, masked; read by Meridian's `env` secret provider | none |
 | `E2E_PROBE_IMAGE` | the image the job built | `ghcr.io/zanattamichael/meridian-probe:latest` |
+| `E2E_PROBE_BINARY` | the binary the job built, copied to VMs and images | `/usr/local/bin/meridian-probe` |
+| `E2E_SSH_PRIVATE_KEY` | the private half of the job's key, for Ansible | none |
+| `E2E_CLOUD` | the matrix cloud, for `scripts/ssh-proxy.sh` | none |
+| `E2E_RUNNER_CIDR` | the Azure job's own public address, as a /32 | `192.0.2.1/32` (a documentation address) |
 
 `.github/actions/cloud-login` signs in and exports them.

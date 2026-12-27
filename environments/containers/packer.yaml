@@ -1,0 +1,59 @@
+# Packer builds a container image of the probe from Alpine with the Docker
+# builder, then proves the image inside the build: the probe serves, and its
+# own check must pass, or the build fails. Packer keeps what it builds, so the
+# lab's destroy leaves the stage `kept`; the job removes the image after.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: containers-packer
+  labels:
+    cloud: local
+    target: packer
+spec:
+  target: packer
+  resources:
+    - id: docker
+      type: plugin
+      params:
+        source: github.com/hashicorp/docker
+        version: ">= 1.1.0"
+
+    - id: probe
+      type: source.docker
+      params:
+        image: alpine:3.21
+        commit: true
+        changes:
+          - EXPOSE 8080
+          - USER 65532:65532
+          - ENTRYPOINT ["/usr/local/bin/meridian-probe"]
+          - CMD ["serve"]
+
+    - id: binary
+      type: provisioner.file
+      params:
+        source: "${{ env('E2E_PROBE_BINARY', '/usr/local/bin/meridian-probe') }}"
+        destination: /usr/local/bin/meridian-probe
+
+    - id: prove
+      type: provisioner.shell
+      params:
+        inline:
+          - chmod 0755 /usr/local/bin/meridian-probe
+          - mkdir -p /var/lib/meridian-probe && chown 65532:65532 /var/lib/meridian-probe
+          - >-
+              PROBE_LISTEN=127.0.0.1:8080 PROBE_PLATFORM=packer PROBE_DATA_DIR=/var/lib/meridian-probe
+              PROBE_DNS_NAMES=localhost TIER=image PROBE_EXPECT_ENV_TIER=image /usr/local/bin/meridian-probe serve &
+          - /usr/local/bin/meridian-probe check --url http://127.0.0.1:8080 --require config,filesystem,dns --wait 30
+      dependsOn:
+        - resource: binary
+
+    - id: tag
+      type: post-processor.docker-tag
+      params:
+        repository: meridian-probe-packer
+        tags: ["${{ replace(meridian.run.id, '.', '-') }}"]
+
+  outputs:
+    - name: image
+      value: ${probe.id}

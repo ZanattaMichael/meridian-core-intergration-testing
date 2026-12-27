@@ -7,20 +7,23 @@ metadata:
 spec:
   documents:
     - ../../environments/gcp/terraform-compute.yaml
+    - ../../environments/gcp/ansible-compute.yaml
   cases:
     # Offline: no cloud, no tool. Runs on every pull request.
     - name: "compile: every gcp compute document"
       expect:
         gcp-terraform-compute: {outcome: compiled}
+        gcp_ansible_compute: {outcome: deferred}
 
     - name: "compute: terraform"
       run: lifecycle
-      select: target=terraform
+      select: cell=terraform
       phases:
         verify: {drift: none}
       timeout: 30m
       expect:
         gcp-terraform-compute: {outcome: applied}
+        gcp_ansible_compute: {outcome: applied}
       assert:
         - stages['gcp-terraform-compute'].outputs.vm_id != ''
         - startsWith(stages['gcp-terraform-compute'].outputs.private_address, '10.62.1.')

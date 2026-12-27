@@ -10,6 +10,7 @@ spec:
     - ../../environments/azure/opentofu-free.yaml
     - ../../environments/azure/bicep-free.yaml
     - ../../environments/azure/arm-free.yaml
+    - ../../environments/azure/pulumi-free.yaml
   cases:
     # Offline: no cloud, no tool. Runs on every pull request.
     - name: "compile: every azure free document"
@@ -18,10 +19,11 @@ spec:
         azure-opentofu-free: {outcome: compiled}
         azure-bicep-free: {outcome: compiled}
         azure-arm-free: {outcome: compiled}
+        azure-pulumi-free: {outcome: compiled}
 
     - name: "free: terraform"
       run: lifecycle
-      select: target=terraform
+      select: cell=terraform
       phases:
         verify: {drift: none}
       timeout: 20m
@@ -33,7 +35,7 @@ spec:
 
     - name: "free: opentofu"
       run: lifecycle
-      select: target=opentofu
+      select: cell=opentofu
       phases:
         verify: {drift: none}
       timeout: 20m
@@ -45,7 +47,7 @@ spec:
 
     - name: "free: bicep"
       run: lifecycle
-      select: target=bicep
+      select: cell=bicep
       phases:
         verify: {drift: none}
       timeout: 20m
@@ -57,7 +59,7 @@ spec:
 
     - name: "free: arm"
       run: lifecycle
-      select: target=arm
+      select: cell=arm
       phases:
         verify: {drift: none}
       timeout: 20m
@@ -66,3 +68,15 @@ spec:
       assert:
         - stages['azure-arm-free'].outputs.network_id != ''
         - stages['azure-arm-free'].outputs.store_id != ''
+
+    - name: "free: pulumi"
+      run: lifecycle
+      select: cell=pulumi
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        azure-pulumi-free: {outcome: applied}
+      assert:
+        - stages['azure-pulumi-free'].outputs.network_id != ''
+        - stages['azure-pulumi-free'].outputs.store_id != ''

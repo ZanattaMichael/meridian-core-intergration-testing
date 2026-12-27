@@ -1,0 +1,9 @@
+# Pulumi on the runner itself, with no cloud: costs nothing.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: local-pulumi
+spec:
+  environments: [../../tests/local/pulumi.test.yaml]
+  concurrency: 1
+  expiry: 1h

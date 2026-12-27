@@ -1,0 +1,70 @@
+# The probe app and PostgreSQL as Podman Quadlet units (system scope) on the
+# runner. The check unit is a oneshot service: systemd's start, and so the
+# apply, fails unless the probe's check passes.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: containers-podman
+  labels:
+    cloud: local
+    target: podman
+spec:
+  target: podman
+  secrets:
+    - name: db_password
+      from: env
+      key: E2E_DB_PASSWORD
+  resources:
+    - id: mer_e2e
+      type: network
+      params:
+        NetworkName: mer-e2e
+
+    - id: mer_e2e_postgres
+      type: container
+      params:
+        Image: docker.io/library/postgres:17-alpine
+        ContainerName: postgres
+        Network: ${mer_e2e}
+        Environment:
+          POSTGRES_USER: probe
+          POSTGRES_DB: probe
+          POSTGRES_PASSWORD: ${{ secret.db_password }}
+
+    - id: mer_e2e_api
+      type: container
+      params:
+        Image: "${{ env('E2E_PROBE_IMAGE', 'ghcr.io/zanattamichael/meridian-probe:latest') }}"
+        Pull: never
+        ContainerName: probe-api
+        Network: ${mer_e2e}
+        Tmpfs: /tmp:rw,mode=1777
+        Environment:
+          PROBE_SERVICE_NAME: probe-api
+          PROBE_PLATFORM: podman
+          PROBE_DATA_DIR: /tmp
+          PROBE_DNS_NAMES: postgres
+          PROBE_DATABASE_URL: host=postgres user=probe dbname=probe
+          PROBE_DATABASE_PASSWORD: ${{ secret.db_password }}
+          TIER: api
+          PROBE_EXPECT_ENV_TIER: api
+      dependsOn:
+        - resource: mer_e2e_postgres
+
+    - id: mer_e2e_check
+      type: container
+      params:
+        Image: "${{ env('E2E_PROBE_IMAGE', 'ghcr.io/zanattamichael/meridian-probe:latest') }}"
+        Pull: never
+        Network: ${mer_e2e}
+        Exec: check --url http://probe-api:8080 --require config,filesystem,dns,database --wait 120
+        service:
+          Type: oneshot
+          RemainAfterExit: true
+          TimeoutStartSec: 180
+      dependsOn:
+        - resource: mer_e2e_api
+
+  outputs:
+    - name: api_service
+      value: ${mer_e2e_api.service}

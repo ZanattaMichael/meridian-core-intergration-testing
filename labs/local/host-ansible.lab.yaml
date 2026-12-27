@@ -1,0 +1,9 @@
+# ansible on the runner's own machine: costs nothing.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: local-host-ansible
+spec:
+  environments: [../../tests/hosts/ansible.test.yaml]
+  concurrency: 1
+  expiry: 1h

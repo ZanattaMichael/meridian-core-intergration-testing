@@ -1,0 +1,20 @@
+# openvox configures the probe application and PostgreSQL on the runner's own
+# machine, then destroys what it made.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: host-openvox
+spec:
+  documents: ../../environments/hosts/openvox.yaml
+  cases:
+    - name: "compile: openvox host"
+      expect:
+        host_openvox: {outcome: compiled}
+
+    - name: "local: openvox host"
+      run: lifecycle
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        host_openvox: {outcome: applied}

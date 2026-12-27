@@ -1,0 +1,106 @@
+# Ansible configures the Google Cloud compute VM over SSH through IAP TCP forwarding.
+# The probe binary is copied from the runner, so the VM needs no internet. The last resource
+# runs the probe's own check on the VM; the apply fails unless it passes.
+apiVersion: meridian/v1
+kind: ResourceSet
+metadata:
+  name: gcp_ansible_compute
+  labels:
+    cloud: gcp
+    target: ansible
+    tier: compute
+    cell: terraform
+spec:
+  target: ansible
+  secrets:
+    - name: ssh_key
+      from: env
+      key: E2E_SSH_PRIVATE_KEY
+  credentials:
+    - name: vm
+      type: ssh
+      user: gceuser
+      privateKey: ${{ secret.ssh_key }}
+  targetHost:
+    from: infrastructure
+    ref: gcp-terraform-compute
+    output: private_address
+    credential: vm
+  resources:
+    - id: probe_bin
+      type: ansible.builtin.copy
+      params:
+        src: "${{ env('E2E_PROBE_BINARY', '/usr/local/bin/meridian-probe') }}"
+        dest: /usr/local/bin/meridian-probe
+        mode: "0755"
+
+    - id: probe_user
+      type: user
+      params:
+        name: probe
+        system: true
+
+    - id: probe_dir
+      type: file
+      state: directory
+      params:
+        path: /var/lib/meridian-probe
+        owner: probe
+        mode: "0750"
+      dependsOn:
+        - resource: probe_user
+
+    - id: probe_env
+      type: file
+      params:
+        path: /etc/meridian-probe.env
+        mode: "0644"
+        content: |
+          PROBE_LISTEN=127.0.0.1:8080
+          PROBE_SERVICE_NAME=probe-gcp-vm
+          PROBE_PLATFORM=vm
+          PROBE_DATA_DIR=/var/lib/meridian-probe
+          PROBE_DNS_NAMES=localhost
+          TIER=vm
+          PROBE_EXPECT_ENV_TIER=vm
+
+    - id: probe_unit
+      type: file
+      params:
+        path: /etc/systemd/system/meridian-probe.service
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=meridian-probe
+
+          [Service]
+          User=probe
+          EnvironmentFile=/etc/meridian-probe.env
+          ExecStart=/usr/local/bin/meridian-probe serve
+          Restart=on-failure
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - id: probe_svc
+      type: service
+      state: running
+      params:
+        name: meridian-probe
+        enabled: true
+      dependsOn:
+        - resource: probe_bin
+        - resource: probe_dir
+        - resource: probe_env
+        - resource: probe_unit
+
+    - id: probe_check
+      type: exec
+      params:
+        command: >-
+          /usr/local/bin/meridian-probe check --url http://127.0.0.1:8080
+          --require config,filesystem,dns --wait 90
+          --pass-marker /var/lib/meridian-probe/.checked
+        creates: /var/lib/meridian-probe/.checked
+      dependsOn:
+        - resource: probe_svc

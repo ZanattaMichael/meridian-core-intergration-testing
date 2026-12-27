@@ -1,0 +1,57 @@
+# Free tier on Azure through pulumi: a private network, an
+# internal-only firewall and an object store. No public address, no compute.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: azure-pulumi-free
+  labels:
+    cloud: azure
+    target: pulumi
+    tier: free
+    cell: pulumi
+spec:
+  target: pulumi
+  settings:
+    cloud: azure
+    location: "${{ env('E2E_AZURE_LOCATION', 'eastus') }}"
+    resourceGroup: "${{ env('E2E_AZURE_RESOURCE_GROUP', 'meridian-e2e') }}"
+  resources:
+    - id: location
+      type: config
+      params:
+        name: azure-native:location
+        value: "${{ env('E2E_AZURE_LOCATION', 'eastus') }}"
+
+    - id: net
+      type: network
+      params:
+        name: "mer-${{ meridian.run.id }}-net"
+        cidr: 10.61.0.0/16
+
+    - id: internal
+      type: subnet
+      params:
+        name: "mer-${{ meridian.run.id }}-internal"
+        network: ${net}
+        cidr: 10.61.1.0/24
+
+    # Internal only: SSH from inside the network, and traffic out to it.
+    - id: internal_fw
+      type: firewall
+      params:
+        name: "mer-${{ meridian.run.id }}-internal"
+        network: ${net}
+        rules:
+          - {port: "22", cidr: 10.61.0.0/16}
+          - {direction: out, protocol: any, cidr: 10.61.0.0/16}
+
+    - id: files
+      type: objectStore
+      params:
+        name: "mer${{ replace(meridian.run.id, '-', '') }}"
+
+  outputs:
+    - name: network_id
+      value: ${net.id}
+    - name: store_id
+      value: ${files.id}

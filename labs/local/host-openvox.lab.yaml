@@ -1,0 +1,9 @@
+# openvox on the runner's own machine: costs nothing.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: local-host-openvox
+spec:
+  environments: [../../tests/hosts/openvox.test.yaml]
+  concurrency: 1
+  expiry: 1h

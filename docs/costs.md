@@ -16,7 +16,9 @@ each cloud's page before relying on them.
 | Google Cloud | VPC network, subnet, firewall rules | free | [Free features](https://cloud.google.com/free/docs/free-cloud-features) |
 | Google Cloud | Cloud Storage bucket, empty | 5 GB-months in US regions, always free | |
 | Google Cloud | `e2-micro` VM | one a month, always free, in `us-west1`, `us-central1` or `us-east1` only | [Compute free tier](https://cloud.google.com/free/docs/compute-getting-started) |
-| GitHub | Actions minutes | free for a public repository | |
+| AWS | EC2 Instance Connect Endpoint (SSH to a private VM) | free | [EIC Endpoint](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-ec2-instance-connect-endpoint.html) |
+| Google Cloud | IAP TCP forwarding (SSH to a private VM) | free | [IAP TCP forwarding](https://cloud.google.com/iap/docs/using-tcp-forwarding) |
+| GitHub | Actions minutes, including the Windows runner for DSC and QEMU for cloud-init | free for a public repository | |
 
 ## What can cost
 
@@ -28,6 +30,8 @@ each cloud's page before relying on them.
 | Larger VMs | a document change | AWS role allows only `t3.micro`/`t2.micro`; sizes are pinned in the documents |
 | Google Cloud boot disk | `pd-balanced` for the VM's lifetime only | minutes per week |
 | Cloud Asset API calls | the Google Cloud tag sweep | free quota |
+| Azure Standard public IP (about $0.004/hour) | SSH to the Azure compute VM (owner's choice over Bastion Standard at about $0.29/hour) | made and destroyed per run: well under a cent a week |
+| A Windows VM on Google Cloud (licence $0.046/vCPU-hour; `e2-medium` about $0.13/hour, about $0.03 a run) | DSC on a cloud VM | not built; AWS `t3.micro` Windows is free-tier eligible and comes first |
 
 A compute run keeps each VM up for about 5 to 10 minutes. Five VM cells weekly is under 4 VM-hours
 a month: inside every free allowance, and cents after it.

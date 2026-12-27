@@ -1,0 +1,21 @@
+# The probe application as a Helm release on the kind cluster.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: helm-probe
+spec:
+  documents: ../../environments/kubernetes/helm-probe.yaml
+  cases:
+    - name: "compile: helm probe"
+      expect:
+        helm-probe: {outcome: compiled}
+
+    - name: "local: helm probe"
+      run: lifecycle
+      phases:
+        verify: {drift: none}
+      timeout: 15m
+      expect:
+        helm-probe: {outcome: applied}
+      assert:
+        - stages['helm-probe'].outputs.ready_replicas == 2

@@ -92,13 +92,12 @@ jobs:
         run: |
           set -euo pipefail
           E2E_DB_PASSWORD="$(openssl rand -hex 24)"; echo "::add-mask::$E2E_DB_PASSWORD"; export E2E_DB_PASSWORD
-          scripts/collect-k8s-logs.sh results/kubernetes-logs & logs=$!
           mkdir -p results
-          status=0
-          meridian lab run labs/local/kubernetes.lab.yaml --junit results/local-kubernetes.xml || status=$?
+          scripts/collect-k8s-logs.sh results/kubernetes-logs & logs=$!
+          meridian lab run labs/local/kubernetes.lab.yaml --junit results/local-kubernetes.xml --output json > results/local-kubernetes.json || true
           kill "$logs" || true
           meridian lab report --lab local-kubernetes >> "$GITHUB_STEP_SUMMARY" || true
-          exit "$status"
+          scripts/lab-verdict.py results/local-kubernetes.json
       - if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -107,6 +106,13 @@ jobs:
             results/
             .meridian/lab/**/results.json
           if-no-files-found: ignore
+
+  hosts:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.clouds), 'local')
+    uses: ./.github/workflows/hosts.yml
+    with:
+      meridian: ${{ needs.plan.outputs.meridian }}
 
   cloud:
     needs: plan
@@ -170,6 +176,24 @@ jobs:
           tofu_wrapper: false
       - if: steps.go.outputs.run == 'true' && matrix.cloud == 'azure'
         run: az bicep install
+      - name: Install pulumi (AWS and Azure free tier)
+        if: steps.go.outputs.run == 'true' && matrix.cloud != 'gcp'
+        run: |
+          curl -fsSL https://get.pulumi.com | sh
+          echo "$HOME/.pulumi/bin" >> "$GITHUB_PATH"
+          PULUMI_CONFIG_PASSPHRASE="$(openssl rand -hex 16)"; echo "::add-mask::$PULUMI_CONFIG_PASSPHRASE"
+          echo "PULUMI_CONFIG_PASSPHRASE=$PULUMI_CONFIG_PASSPHRASE" >> "$GITHUB_ENV"
+
+      # The compute tier configures its VM with Ansible: over the private route
+      # on AWS and Google Cloud (scripts/ssh-proxy.sh), over a public address
+      # open to this job's address only on Azure. The probe binary is built
+      # here and copied, so the VM needs no internet.
+      - name: Ansible and the probe binary (compute tier)
+        if: steps.go.outputs.run == 'true' && contains(needs.plan.outputs.tiers, 'compute')
+        run: |
+          pipx install --quiet ansible-core
+          cargo build --release --locked --manifest-path probe/Cargo.toml
+          echo "E2E_PROBE_BINARY=$GITHUB_WORKSPACE/probe/target/release/meridian-probe" >> "$GITHUB_ENV"
 
       - name: Sweep what earlier runs left (expired only)
         if: steps.go.outputs.run == 'true'
@@ -183,22 +207,33 @@ jobs:
         env:
           TIERS: ${{ needs.plan.outputs.tiers }}
           CLOUD: ${{ matrix.cloud }}
+          GITHUB_TOKEN: ${{ github.token }} # Pulumi's provider lookups
         run: |
           set -uo pipefail
           mkdir -p results
-          if [ "$CLOUD" != aws ]; then
-            ssh-keygen -q -t rsa -b 3072 -N '' -f "$RUNNER_TEMP/e2e_key"
-            E2E_SSH_PUBLIC_KEY="$(cat "$RUNNER_TEMP/e2e_key.pub")"
-            export E2E_SSH_PUBLIC_KEY
+          # A key for this run only: its public half goes on the VMs, its
+          # private half to Ansible. RSA, because Azure takes nothing else.
+          ssh-keygen -q -t rsa -b 3072 -N '' -f "$RUNNER_TEMP/e2e_key"
+          E2E_SSH_PUBLIC_KEY="$(cat "$RUNNER_TEMP/e2e_key.pub")"
+          E2E_SSH_PRIVATE_KEY="$(cat "$RUNNER_TEMP/e2e_key")"
+          export E2E_SSH_PUBLIC_KEY E2E_SSH_PRIVATE_KEY E2E_CLOUD="$CLOUD"
+          ssh_opts="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null"
+          if [ "$CLOUD" = azure ]; then
+            E2E_RUNNER_CIDR="$(curl -fsS --retry 3 https://checkip.amazonaws.com | tr -d '[:space:]')/32"
+            export E2E_RUNNER_CIDR
+          else
+            ssh_opts="$ssh_opts -o ProxyCommand=\"$GITHUB_WORKSPACE/scripts/ssh-proxy.sh %h %p\""
           fi
+          export MERIDIAN_ANSIBLE_ARGS="--become --ssh-common-args '$ssh_opts'"
           status=0
           runs=""
           for tier in $(jq -r '.[]' <<<"$TIERS"); do
             lab="labs/$tier/$CLOUD.lab.yaml"
-            meridian lab run "$lab" --junit "results/$CLOUD-$tier.xml" --output json > "results/$CLOUD-$tier.json" || status=1
+            meridian lab run "$lab" --junit "results/$CLOUD-$tier.xml" --output json > "results/$CLOUD-$tier.json" || true
             run="$(jq -r '.run // empty' "results/$CLOUD-$tier.json")"
             runs="$runs $run"
             meridian lab report --lab "$CLOUD-$tier" >> "$GITHUB_STEP_SUMMARY" || true
+            scripts/lab-verdict.py "results/$CLOUD-$tier.json" || status=1
           done
           echo "runs=$runs" >> "$GITHUB_OUTPUT"
           exit "$status"
