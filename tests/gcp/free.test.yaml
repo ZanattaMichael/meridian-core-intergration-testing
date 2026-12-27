@@ -1,0 +1,40 @@
+# Google Cloud, free tier: provision, verify (outputs, and a second
+# plan that changes nothing), destroy.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: gcp-free
+spec:
+  documents:
+    - ../../environments/gcp/terraform-free.yaml
+    - ../../environments/gcp/opentofu-free.yaml
+  cases:
+    # Offline: no cloud, no tool. Runs on every pull request.
+    - name: "compile: every gcp free document"
+      expect:
+        gcp-terraform-free: {outcome: compiled}
+        gcp-opentofu-free: {outcome: compiled}
+
+    - name: "free: terraform"
+      run: lifecycle
+      select: target=terraform
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        gcp-terraform-free: {outcome: applied}
+      assert:
+        - stages['gcp-terraform-free'].outputs.network_id != ''
+        - stages['gcp-terraform-free'].outputs.store_id != ''
+
+    - name: "free: opentofu"
+      run: lifecycle
+      select: target=opentofu
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        gcp-opentofu-free: {outcome: applied}
+      assert:
+        - stages['gcp-opentofu-free'].outputs.network_id != ''
+        - stages['gcp-opentofu-free'].outputs.store_id != ''

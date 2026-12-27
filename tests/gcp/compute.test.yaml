@@ -1,0 +1,26 @@
+# Google Cloud, compute tier: provision, verify (outputs, and a second
+# plan that changes nothing), destroy.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: gcp-compute
+spec:
+  documents:
+    - ../../environments/gcp/terraform-compute.yaml
+  cases:
+    # Offline: no cloud, no tool. Runs on every pull request.
+    - name: "compile: every gcp compute document"
+      expect:
+        gcp-terraform-compute: {outcome: compiled}
+
+    - name: "compute: terraform"
+      run: lifecycle
+      select: target=terraform
+      phases:
+        verify: {drift: none}
+      timeout: 30m
+      expect:
+        gcp-terraform-compute: {outcome: applied}
+      assert:
+        - stages['gcp-terraform-compute'].outputs.vm_id != ''
+        - startsWith(stages['gcp-terraform-compute'].outputs.private_address, '10.62.1.')

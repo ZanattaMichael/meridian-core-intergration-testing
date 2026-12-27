@@ -1,0 +1,48 @@
+# Publishes the probe's image to ghcr.io/zanattamichael/meridian-probe:
+# `latest` and the commit sha on main, the version on a probe-v* tag.
+name: probe-image
+
+on:
+  push:
+    branches: [main]
+    paths: [probe/**, schemas/**]
+    tags: ["probe-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: tags
+        env:
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          image=ghcr.io/zanattamichael/meridian-probe
+          if [[ "$REF" == refs/tags/probe-v* ]]; then
+            echo "tags=$image:${REF#refs/tags/probe-v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tags=$image:latest,$image:sha-${SHA::12}" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: probe/Dockerfile
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=meridian-probe: a service that checks itself and reports each check as a test case

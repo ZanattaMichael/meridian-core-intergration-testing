@@ -1,0 +1,233 @@
+# The probe application on Kubernetes: PostgreSQL, an API probe that uses it,
+# a web probe that depends on the API, and a Job that interrogates both.
+#
+# Everything is ClusterIP: nothing is reachable from outside the cluster.
+# dependsOn makes Meridian apply in waves and wait for each (decision 0057),
+# so the apply fails when the check Job fails: the deployment is proved by
+# the run itself, with the probe's report in the Job's log.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: kubernetes-probe
+  labels:
+    cloud: local
+    target: kubernetes
+spec:
+  target: kubernetes
+  secrets:
+    - name: db_password
+      from: env
+      key: E2E_DB_PASSWORD
+  resources:
+    - id: target
+      type: cluster
+      params:
+        context: "${{ env('E2E_KUBE_CONTEXT', 'kind-meridian-e2e') }}"
+        namespace: "mer-${{ meridian.run.id }}"
+
+    - id: ns
+      type: v1/Namespace
+      params:
+        metadata:
+          name: "mer-${{ meridian.run.id }}"
+          labels:
+            meridian-e2e: "${{ meridian.run.id }}"
+
+    - id: db_secret
+      type: v1/Secret
+      params:
+        metadata:
+          name: probe-db
+        stringData:
+          password: "${{ secret.db_password }}"
+          url: "host=postgres user=probe dbname=probe password=${{ secret.db_password }}"
+      dependsOn:
+        - resource: ns
+
+    - id: postgres
+      type: apps/v1/Deployment
+      params:
+        metadata:
+          name: postgres
+          labels: {app: postgres}
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: {app: postgres}
+          template:
+            metadata:
+              labels: {app: postgres}
+            spec:
+              containers:
+                - name: postgres
+                  image: postgres:17-alpine
+                  env:
+                    - {name: POSTGRES_USER, value: probe}
+                    - {name: POSTGRES_DB, value: probe}
+                    - name: POSTGRES_PASSWORD
+                      valueFrom:
+                        secretKeyRef: {name: probe-db, key: password}
+                  ports:
+                    - containerPort: 5432
+                  readinessProbe:
+                    exec:
+                      command: [pg_isready, -U, probe, -d, probe]
+                    periodSeconds: 3
+      dependsOn:
+        - resource: db_secret
+
+    - id: postgres_svc
+      type: v1/Service
+      params:
+        metadata:
+          name: postgres
+        spec:
+          type: ClusterIP
+          selector: {app: postgres}
+          ports:
+            - port: 5432
+      dependsOn:
+        - resource: ns
+
+    - id: api
+      type: apps/v1/Deployment
+      params:
+        metadata:
+          name: probe-api
+          labels: {app: probe-api}
+        spec:
+          replicas: 2
+          selector:
+            matchLabels: {app: probe-api}
+          template:
+            metadata:
+              labels: {app: probe-api}
+            spec:
+              containers:
+                - name: probe
+                  image: "${{ env('E2E_PROBE_IMAGE', 'ghcr.io/zanattamichael/meridian-probe:latest') }}"
+                  imagePullPolicy: IfNotPresent
+                  env:
+                    - {name: PROBE_SERVICE_NAME, value: probe-api}
+                    - {name: PROBE_PLATFORM, value: kubernetes}
+                    - {name: PROBE_DATA_DIR, value: /data}
+                    - {name: PROBE_DNS_NAMES, value: postgres}
+                    - {name: TIER, value: api}
+                    - {name: PROBE_EXPECT_ENV_TIER, value: api}
+                    - name: PROBE_DATABASE_URL
+                      valueFrom:
+                        secretKeyRef: {name: probe-db, key: url}
+                  ports:
+                    - containerPort: 8080
+                  readinessProbe:
+                    httpGet: {path: /readyz, port: 8080}
+                    periodSeconds: 3
+                  volumeMounts:
+                    - {name: data, mountPath: /data}
+              volumes:
+                - name: data
+                  emptyDir: {}
+      dependsOn:
+        - resource: postgres
+
+    - id: api_svc
+      type: v1/Service
+      params:
+        metadata:
+          name: probe-api
+        spec:
+          type: ClusterIP
+          selector: {app: probe-api}
+          ports:
+            - {port: 8080, targetPort: 8080}
+      dependsOn:
+        - resource: ns
+
+    - id: web
+      type: apps/v1/Deployment
+      params:
+        metadata:
+          name: probe-web
+          labels: {app: probe-web}
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: {app: probe-web}
+          template:
+            metadata:
+              labels: {app: probe-web}
+            spec:
+              containers:
+                - name: probe
+                  image: "${{ env('E2E_PROBE_IMAGE', 'ghcr.io/zanattamichael/meridian-probe:latest') }}"
+                  imagePullPolicy: IfNotPresent
+                  env:
+                    - {name: PROBE_SERVICE_NAME, value: probe-web}
+                    - {name: PROBE_PLATFORM, value: kubernetes}
+                    - {name: PROBE_DEPENDENCIES, value: "api=http://probe-api:8080/v1/report"}
+                  ports:
+                    - containerPort: 8080
+                  readinessProbe:
+                    httpGet: {path: /healthz, port: 8080}
+                    periodSeconds: 3
+      dependsOn:
+        - resource: api
+
+    - id: web_svc
+      type: v1/Service
+      params:
+        metadata:
+          name: probe-web
+        spec:
+          type: ClusterIP
+          selector: {app: probe-web}
+          ports:
+            - {port: 8080, targetPort: 8080}
+      dependsOn:
+        - resource: ns
+
+    # The interrogation: fails the Job, and so the apply, unless every
+    # required case of both probes passes.
+    - id: check
+      type: batch/v1/Job
+      params:
+        metadata:
+          name: probe-check
+        spec:
+          backoffLimit: 0
+          activeDeadlineSeconds: 240
+          template:
+            spec:
+              restartPolicy: Never
+              containers:
+                - name: check-api
+                  image: "${{ env('E2E_PROBE_IMAGE', 'ghcr.io/zanattamichael/meridian-probe:latest') }}"
+                  imagePullPolicy: IfNotPresent
+                  args:
+                    - check
+                    - --url
+                    - http://probe-api:8080
+                    - --require
+                    - config,filesystem,dns,database
+                    - --wait
+                    - "180"
+                - name: check-web
+                  image: "${{ env('E2E_PROBE_IMAGE', 'ghcr.io/zanattamichael/meridian-probe:latest') }}"
+                  imagePullPolicy: IfNotPresent
+                  args: [check, --url, "http://probe-web:8080", --require, dependencies, --wait, "180"]
+      dependsOn:
+        - resource: web
+        - resource: api_svc
+        - resource: web_svc
+        - resource: postgres_svc
+
+    # Applied after the check Job, so Meridian waits for the Job to end.
+    - id: checked
+      type: v1/ConfigMap
+      params:
+        metadata:
+          name: probe-checked
+        data:
+          run: "${{ meridian.run.id }}"
+      dependsOn:
+        - resource: check

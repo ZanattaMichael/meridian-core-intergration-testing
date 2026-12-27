@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ZanattaMichael/meridian-core-intergration-testing/schemas/probe-report.schema.json",
+  "title": "meridian-probe report",
+  "description": "What meridian-probe answers at /v1/report (a Report) and at /v1/cases/{id} (a CaseResult). Schema version meridian-probe/v1.",
+  "oneOf": [
+    { "$ref": "#/$defs/report" },
+    { "$ref": "#/$defs/caseResult" }
+  ],
+  "$defs": {
+    "status": {
+      "description": "pass: checked and as expected. fail: checked and wrong. skip: not configured for this deployment. error: could not check.",
+      "enum": ["pass", "fail", "skip", "error"]
+    },
+    "caseResult": {
+      "type": "object",
+      "required": ["schema", "id", "description", "status", "durationMs", "message", "details"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "const": "meridian-probe/v1" },
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "description": { "type": "string" },
+        "status": { "$ref": "#/$defs/status" },
+        "durationMs": { "type": "integer", "minimum": 0 },
+        "message": { "type": "string" },
+        "details": { "description": "What the case saw. Never holds a secret.", "type": "object" }
+      }
+    },
+    "report": {
+      "type": "object",
+      "required": ["schema", "service", "checkedAt", "status", "summary", "cases"],
+      "additionalProperties": false,
+      "properties": {
+        "schema": { "const": "meridian-probe/v1" },
+        "service": {
+          "type": "object",
+          "required": ["name", "version", "instance", "platform", "startedAt"],
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string" },
+            "version": { "type": "string" },
+            "instance": { "type": "string" },
+            "platform": { "type": "string" },
+            "startedAt": { "type": "string", "format": "date-time" }
+          }
+        },
+        "checkedAt": { "type": "string", "format": "date-time" },
+        "status": {
+          "description": "pass when no case is fail or error, otherwise fail.",
+          "enum": ["pass", "fail"]
+        },
+        "summary": {
+          "type": "object",
+          "required": ["total", "pass", "fail", "skip", "error"],
+          "additionalProperties": false,
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "pass": { "type": "integer", "minimum": 0 },
+            "fail": { "type": "integer", "minimum": 0 },
+            "skip": { "type": "integer", "minimum": 0 },
+            "error": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "cases": { "type": "array", "items": { "$ref": "#/$defs/caseResult" } }
+      }
+    }
+  }
+}

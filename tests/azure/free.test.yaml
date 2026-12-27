@@ -1,0 +1,68 @@
+# Azure, free tier: provision, verify (outputs, and a second
+# plan that changes nothing), destroy.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: azure-free
+spec:
+  documents:
+    - ../../environments/azure/terraform-free.yaml
+    - ../../environments/azure/opentofu-free.yaml
+    - ../../environments/azure/bicep-free.yaml
+    - ../../environments/azure/arm-free.yaml
+  cases:
+    # Offline: no cloud, no tool. Runs on every pull request.
+    - name: "compile: every azure free document"
+      expect:
+        azure-terraform-free: {outcome: compiled}
+        azure-opentofu-free: {outcome: compiled}
+        azure-bicep-free: {outcome: compiled}
+        azure-arm-free: {outcome: compiled}
+
+    - name: "free: terraform"
+      run: lifecycle
+      select: target=terraform
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        azure-terraform-free: {outcome: applied}
+      assert:
+        - stages['azure-terraform-free'].outputs.network_id != ''
+        - stages['azure-terraform-free'].outputs.store_id != ''
+
+    - name: "free: opentofu"
+      run: lifecycle
+      select: target=opentofu
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        azure-opentofu-free: {outcome: applied}
+      assert:
+        - stages['azure-opentofu-free'].outputs.network_id != ''
+        - stages['azure-opentofu-free'].outputs.store_id != ''
+
+    - name: "free: bicep"
+      run: lifecycle
+      select: target=bicep
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        azure-bicep-free: {outcome: applied}
+      assert:
+        - stages['azure-bicep-free'].outputs.network_id != ''
+        - stages['azure-bicep-free'].outputs.store_id != ''
+
+    - name: "free: arm"
+      run: lifecycle
+      select: target=arm
+      phases:
+        verify: {drift: none}
+      timeout: 20m
+      expect:
+        azure-arm-free: {outcome: applied}
+      assert:
+        - stages['azure-arm-free'].outputs.network_id != ''
+        - stages['azure-arm-free'].outputs.store_id != ''

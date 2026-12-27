@@ -1,0 +1,9 @@
+# Containers and orchestration on the runner itself: costs nothing.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: local-kubernetes
+spec:
+  environments: [../../tests/kubernetes/probe.test.yaml]
+  concurrency: 1
+  expiry: 1h

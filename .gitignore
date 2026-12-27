@@ -1,0 +1,7 @@
+target/
+.meridian/
+.meridian-core/
+site/
+results/
+*.xml
+!.github/**

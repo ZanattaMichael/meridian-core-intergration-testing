@@ -1,0 +1,40 @@
+# Azure, compute tier: provision, verify (outputs, and a second
+# plan that changes nothing), destroy.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: azure-compute
+spec:
+  documents:
+    - ../../environments/azure/terraform-compute.yaml
+    - ../../environments/azure/bicep-compute.yaml
+  cases:
+    # Offline: no cloud, no tool. Runs on every pull request.
+    - name: "compile: every azure compute document"
+      expect:
+        azure-terraform-compute: {outcome: compiled}
+        azure-bicep-compute: {outcome: compiled}
+
+    - name: "compute: terraform"
+      run: lifecycle
+      select: target=terraform
+      phases:
+        verify: {drift: none}
+      timeout: 30m
+      expect:
+        azure-terraform-compute: {outcome: applied}
+      assert:
+        - stages['azure-terraform-compute'].outputs.vm_id != ''
+        - startsWith(stages['azure-terraform-compute'].outputs.private_address, '10.61.1.')
+
+    - name: "compute: bicep"
+      run: lifecycle
+      select: target=bicep
+      phases:
+        verify: {drift: none}
+      timeout: 30m
+      expect:
+        azure-bicep-compute: {outcome: applied}
+      assert:
+        - stages['azure-bicep-compute'].outputs.vm_id != ''
+        - startsWith(stages['azure-bicep-compute'].outputs.private_address, '10.61.1.')

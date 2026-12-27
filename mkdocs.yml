@@ -1,0 +1,37 @@
+site_name: Meridian end-to-end suite
+site_url: https://zanattamichael.github.io/meridian-core-intergration-testing/
+repo_url: https://github.com/ZanattaMichael/meridian-core-intergration-testing
+edit_uri: edit/main/docs/
+docs_dir: docs
+exclude_docs: |
+  requirements.txt
+theme:
+  name: material
+  features: [navigation.sections, content.code.copy, search.highlight]
+  palette:
+    - scheme: default
+      toggle: {icon: material/brightness-7, name: Dark}
+    - scheme: slate
+      toggle: {icon: material/brightness-4, name: Light}
+nav:
+  - Home: index.md
+  - Design: design.md
+  - Cloud setup: cloud-setup.md
+  - Costs: costs.md
+  - Running: running.md
+  - Probe: probe.md
+  - Adding tests: adding-tests.md
+  - Roadmap: roadmap.md
+markdown_extensions:
+  - tables
+  - admonition
+  - toc: {permalink: true}
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+validation:
+  links:
+    not_found: warn
+    anchors: warn

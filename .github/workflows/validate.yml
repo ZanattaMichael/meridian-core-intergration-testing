@@ -1,0 +1,129 @@
+# Everything that needs no cloud: runs on every pull request and push.
+# Holds no secrets, so it is safe for a public repository's pull requests.
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MERIDIAN_ANNOTATIONS: "on"
+
+jobs:
+  documents:
+    name: documents (meridian ${{ matrix.meridian }})
+    strategy:
+      fail-fast: false
+      matrix:
+        meridian: [latest, nightly]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-meridian
+        with:
+          meridian: ${{ matrix.meridian }}
+      - name: Format
+        run: meridian fmt --check environments
+      - name: Lint
+        run: meridian lint environments
+      - name: Compile every environment, offline
+        run: meridian test tests/*/*.test.yaml --case compile --junit compile.xml
+      - name: Every lab parses
+        run: for lab in labs/*/*.lab.yaml; do meridian lab list "$lab"; done
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: compile-${{ matrix.meridian }}
+          path: compile.xml
+          if-no-files-found: ignore
+
+  probe:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: probe-ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 20
+    defaults:
+      run:
+        working-directory: probe
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+        env:
+          PROBE_TEST_DATABASE_URL: host=127.0.0.1 user=postgres password=probe-ci-only
+      - name: A live report follows the schema
+        run: |
+          set -euo pipefail
+          cargo build --locked
+          PROBE_LISTEN=127.0.0.1:18080 PROBE_DATA_DIR=/tmp PROBE_DNS_NAMES=localhost \
+            PROBE_DATABASE_URL="host=127.0.0.1 user=postgres password=probe-ci-only" \
+            target/debug/meridian-probe serve & sleep 2
+          target/debug/meridian-probe check --url http://127.0.0.1:18080 --require database,filesystem,dns --out /tmp/report.json
+          curl -fsS http://127.0.0.1:18080/v1/cases/database > /tmp/case.json
+          pipx run check-jsonschema --schemafile ../schemas/probe-report.schema.json /tmp/report.json /tmp/case.json
+
+  kubernetes:
+    # The local lab: the probe app and PostgreSQL on kind, deployed and
+    # interrogated by Meridian. Costs nothing, needs no secret.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-meridian
+      - run: docker build -f probe/Dockerfile -t meridian-probe:e2e .
+      - run: |
+          kind create cluster --name meridian-e2e --wait 120s
+          kind load docker-image meridian-probe:e2e --name meridian-e2e
+      - name: Run the local lab
+        env:
+          E2E_PROBE_IMAGE: meridian-probe:e2e
+          E2E_KUBE_CONTEXT: kind-meridian-e2e
+        run: |
+          set -euo pipefail
+          E2E_DB_PASSWORD="$(openssl rand -hex 24)"; echo "::add-mask::$E2E_DB_PASSWORD"; export E2E_DB_PASSWORD
+          scripts/collect-k8s-logs.sh results/kubernetes-logs & logs=$!
+          status=0
+          meridian lab run labs/local/kubernetes.lab.yaml --junit results/local-kubernetes.xml || status=$?
+          kill "$logs" || true
+          meridian lab report --lab local-kubernetes >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$status"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: kubernetes-lab
+          path: results/
+          if-no-files-found: ignore
+
+  repository:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Workflows (actionlint)
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+          ./actionlint -color
+      - name: Scripts (shellcheck)
+        run: shellcheck scripts/*.sh
+      - name: Docs build (mkdocs --strict)
+        run: |
+          pip install --quiet -r docs/requirements.txt
+          mkdocs build --strict
+      - name: Links in the docs
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: --no-progress --offline --include-fragments README.md docs/

@@ -1,0 +1,40 @@
+# AWS, compute tier: provision, verify (outputs, and a second
+# plan that changes nothing), destroy.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: aws-compute
+spec:
+  documents:
+    - ../../environments/aws/terraform-compute.yaml
+    - ../../environments/aws/cloudformation-compute.yaml
+  cases:
+    # Offline: no cloud, no tool. Runs on every pull request.
+    - name: "compile: every aws compute document"
+      expect:
+        aws-terraform-compute: {outcome: compiled}
+        aws-cloudformation-compute: {outcome: compiled}
+
+    - name: "compute: terraform"
+      run: lifecycle
+      select: target=terraform
+      phases:
+        verify: {drift: none}
+      timeout: 30m
+      expect:
+        aws-terraform-compute: {outcome: applied}
+      assert:
+        - stages['aws-terraform-compute'].outputs.vm_id != ''
+        - startsWith(stages['aws-terraform-compute'].outputs.private_address, '10.60.1.')
+
+    - name: "compute: cloudformation"
+      run: lifecycle
+      select: target=cloudformation
+      phases:
+        verify: {drift: none}
+      timeout: 30m
+      expect:
+        aws-cloudformation-compute: {outcome: applied}
+      assert:
+        - stages['aws-cloudformation-compute'].outputs.vm_id != ''
+        - startsWith(stages['aws-cloudformation-compute'].outputs.private_address, '10.60.1.')

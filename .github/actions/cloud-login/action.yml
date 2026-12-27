@@ -1,0 +1,126 @@
+name: Sign in to a cloud
+description: >-
+  Signs in to AWS, Azure or Google Cloud by OpenID Connect federation (no
+  stored keys or passwords), and exports the E2E_* values the environments
+  read. Reports configured=false, and signs in to nothing, when a required
+  secret is missing, so a cloud that is not set up is skipped rather than failed.
+inputs:
+  cloud:
+    description: aws, azure or gcp
+    required: true
+  aws-role-arn: {required: false, default: ""}
+  aws-region: {required: false, default: ""}
+  azure-client-id: {required: false, default: ""}
+  azure-tenant-id: {required: false, default: ""}
+  azure-subscription-id: {required: false, default: ""}
+  azure-resource-group: {required: false, default: ""}
+  azure-location: {required: false, default: ""}
+  gcp-workload-identity-provider: {required: false, default: ""}
+  gcp-service-account: {required: false, default: ""}
+  gcp-project-id: {required: false, default: ""}
+  gcp-region: {required: false, default: ""}
+outputs:
+  configured:
+    description: "true when every required secret of the cloud was set and the sign-in ran"
+    value: ${{ steps.check.outputs.configured }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        CLOUD: ${{ inputs.cloud }}
+        AWS_ROLE_ARN: ${{ inputs.aws-role-arn }}
+        AWS_REGION_IN: ${{ inputs.aws-region }}
+        AZURE_CLIENT_ID: ${{ inputs.azure-client-id }}
+        AZURE_TENANT_ID: ${{ inputs.azure-tenant-id }}
+        AZURE_SUBSCRIPTION_ID: ${{ inputs.azure-subscription-id }}
+        AZURE_RESOURCE_GROUP: ${{ inputs.azure-resource-group }}
+        GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ inputs.gcp-workload-identity-provider }}
+        GCP_SERVICE_ACCOUNT: ${{ inputs.gcp-service-account }}
+        GCP_PROJECT_ID: ${{ inputs.gcp-project-id }}
+      run: |
+        set -euo pipefail
+        case "$CLOUD" in
+          aws) need="AWS_ROLE_ARN AWS_REGION_IN" ;;
+          azure) need="AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_RESOURCE_GROUP" ;;
+          gcp) need="GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT GCP_PROJECT_ID" ;;
+          *) echo "::error::unknown cloud $CLOUD"; exit 1 ;;
+        esac
+        missing=""
+        for v in $need; do [ -n "${!v}" ] || missing="$missing ${v%_IN}"; done
+        if [ -n "$missing" ]; then
+          echo "::notice title=$CLOUD skipped::secrets not set:$missing (see docs/cloud-setup.md)"
+          echo "| $CLOUD | skipped: secrets not set:$missing |" >> "$GITHUB_STEP_SUMMARY"
+          echo "configured=false" >> "$GITHUB_OUTPUT"
+        else
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: AWS
+      if: ${{ inputs.cloud == 'aws' && steps.check.outputs.configured == 'true' }}
+      uses: aws-actions/configure-aws-credentials@v6
+      with:
+        role-to-assume: ${{ inputs.aws-role-arn }}
+        aws-region: ${{ inputs.aws-region }}
+        role-session-name: meridian-e2e-${{ github.run_id }}
+        role-duration-seconds: 3600
+
+    - name: Azure
+      if: ${{ inputs.cloud == 'azure' && steps.check.outputs.configured == 'true' }}
+      uses: azure/login@v3
+      with:
+        client-id: ${{ inputs.azure-client-id }}
+        tenant-id: ${{ inputs.azure-tenant-id }}
+        subscription-id: ${{ inputs.azure-subscription-id }}
+
+    - name: Google Cloud
+      if: ${{ inputs.cloud == 'gcp' && steps.check.outputs.configured == 'true' }}
+      uses: google-github-actions/auth@v3
+      with:
+        workload_identity_provider: ${{ inputs.gcp-workload-identity-provider }}
+        service_account: ${{ inputs.gcp-service-account }}
+        project_id: ${{ inputs.gcp-project-id }}
+        create_credentials_file: true
+
+    - name: Google Cloud SDK
+      if: ${{ inputs.cloud == 'gcp' && steps.check.outputs.configured == 'true' }}
+      uses: google-github-actions/setup-gcloud@v3
+
+    - name: Export the values the environments read
+      if: ${{ steps.check.outputs.configured == 'true' }}
+      shell: bash
+      env:
+        CLOUD: ${{ inputs.cloud }}
+        AWS_REGION_IN: ${{ inputs.aws-region }}
+        AZURE_CLIENT_ID: ${{ inputs.azure-client-id }}
+        AZURE_TENANT_ID: ${{ inputs.azure-tenant-id }}
+        AZURE_SUBSCRIPTION_ID: ${{ inputs.azure-subscription-id }}
+        AZURE_RESOURCE_GROUP: ${{ inputs.azure-resource-group }}
+        AZURE_LOCATION: ${{ inputs.azure-location }}
+        GCP_PROJECT_ID: ${{ inputs.gcp-project-id }}
+        GCP_REGION: ${{ inputs.gcp-region }}
+      run: |
+        set -euo pipefail
+        {
+          case "$CLOUD" in
+            aws)
+              echo "E2E_AWS_REGION=$AWS_REGION_IN" ;;
+            azure)
+              loc="$AZURE_LOCATION"
+              [ -n "$loc" ] || loc="$(az group show --name "$AZURE_RESOURCE_GROUP" --query location -o tsv)"
+              echo "E2E_AZURE_RESOURCE_GROUP=$AZURE_RESOURCE_GROUP"
+              echo "E2E_AZURE_LOCATION=$loc"
+              # Terraform and OpenTofu's azurerm provider signs in by OIDC from the job's token.
+              echo "ARM_USE_OIDC=true"
+              echo "ARM_USE_CLI=false"
+              echo "ARM_CLIENT_ID=$AZURE_CLIENT_ID"
+              echo "ARM_TENANT_ID=$AZURE_TENANT_ID"
+              echo "ARM_SUBSCRIPTION_ID=$AZURE_SUBSCRIPTION_ID" ;;
+            gcp)
+              echo "E2E_GCP_PROJECT=$GCP_PROJECT_ID"
+              echo "E2E_GCP_REGION=${GCP_REGION:-us-central1}"
+              echo "GOOGLE_CLOUD_PROJECT=$GCP_PROJECT_ID" ;;
+          esac
+        } >> "$GITHUB_ENV"
+        echo "| $CLOUD | signed in by OIDC |" >> "$GITHUB_STEP_SUMMARY"

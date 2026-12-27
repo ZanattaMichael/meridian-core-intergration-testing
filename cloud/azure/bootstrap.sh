@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# One-time setup of Azure for the end-to-end suite. Run it once yourself, in
+# Azure Cloud Shell or a shell already signed in as a subscription Owner
+# (docs/cloud-setup.md#azure). It stores nothing and makes no password:
+#
+#   cloud/azure/bootstrap.sh SUBSCRIPTION_ID [LOCATION] [BUDGET_EMAIL]
+#
+# It makes: the resource group meridian-e2e, an app registration whose only
+# credential is a federation with this repository's cloud-e2e environment,
+# Contributor on that one group, the resource providers the suite uses, and a
+# monthly budget on the group. It prints the values to store as secrets.
+set -euo pipefail
+sub="${1:?usage: bootstrap.sh SUBSCRIPTION_ID [LOCATION] [BUDGET_EMAIL]}"
+location="${2:-eastus}"
+email="${3:-}"
+repo="ZanattaMichael/meridian-core-intergration-testing"
+environment="cloud-e2e"
+rg="meridian-e2e"
+budget_usd=5
+
+az account set --subscription "$sub"
+tenant="$(az account show --query tenantId -o tsv)"
+
+for ns in Microsoft.Network Microsoft.Storage Microsoft.Compute Microsoft.Consumption; do
+  az provider register --namespace "$ns" --wait
+done
+
+az group create --name "$rg" --location "$location" --tags purpose=meridian-e2e -o none
+rg_id="$(az group show --name "$rg" --query id -o tsv)"
+
+app_id="$(az ad app list --display-name meridian-e2e --query '[0].appId' -o tsv)"
+if [ -z "$app_id" ]; then
+  app_id="$(az ad app create --display-name meridian-e2e --query appId -o tsv)"
+fi
+az ad sp show --id "$app_id" -o none 2>/dev/null || az ad sp create --id "$app_id" -o none
+
+existing="$(az ad app federated-credential list --id "$app_id" --query "[?name=='github-cloud-e2e'].name" -o tsv)"
+if [ -z "$existing" ]; then
+  az ad app federated-credential create --id "$app_id" --parameters "{
+    \"name\": \"github-cloud-e2e\",
+    \"issuer\": \"https://token.actions.githubusercontent.com\",
+    \"subject\": \"repo:$repo:environment:$environment\",
+    \"audiences\": [\"api://AzureADTokenExchange\"]
+  }" -o none
+fi
+
+az role assignment create --assignee "$app_id" --role Contributor --scope "$rg_id" -o none 2>/dev/null || true
+
+if [ -n "$email" ]; then
+  start="$(date -u +%Y-%m-01)"
+  az consumption budget create --budget-name meridian-e2e --amount "$budget_usd" \
+    --category cost --time-grain monthly --start-date "$start" --end-date 2030-12-31 \
+    --resource-group "$rg" -o none 2>/dev/null ||
+    echo "Budget not created: add one in the portal (Cost Management > Budgets) on $rg, alerting $email"
+  echo "Add $email to the budget's alert rules in the portal (the CLI cannot set them)."
+fi
+
+cat <<OUT
+
+Store these as secrets of the GitHub environment $environment:
+  AZURE_CLIENT_ID        $app_id
+  AZURE_TENANT_ID        $tenant
+  AZURE_SUBSCRIPTION_ID  $sub
+  AZURE_RESOURCE_GROUP   $rg
+  AZURE_LOCATION         $location
+OUT
