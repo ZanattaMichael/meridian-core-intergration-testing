@@ -43,7 +43,7 @@ spec:
           - mkdir -p /var/lib/meridian-probe && chown 65532:65532 /var/lib/meridian-probe
           - >-
               PROBE_LISTEN=127.0.0.1:8080 PROBE_PLATFORM=packer PROBE_DATA_DIR=/var/lib/meridian-probe
-              PROBE_DNS_NAMES=localhost /usr/local/bin/meridian-probe serve &
+              PROBE_DNS_NAMES=localhost TIER=image PROBE_EXPECT_ENV_TIER=image /usr/local/bin/meridian-probe serve &
           - /usr/local/bin/meridian-probe check --url http://127.0.0.1:8080 --require config,filesystem,dns --wait 30
       dependsOn:
         - resource: binary

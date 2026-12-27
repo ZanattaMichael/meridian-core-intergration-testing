@@ -21,12 +21,18 @@ spec:
       params:
         prefix: mer
         length: 2
+        # Pinned: an unpinned provider is looked up on the GitHub API, which
+        # rate-limits shared runners.
+        resourceOptions:
+          version: 4.21.7
 
     - id: password
       type: random:index:RandomPassword
       params:
         length: 24
         special: false
+        resourceOptions:
+          version: 4.21.7
       dependsOn:
         - resource: pet
 

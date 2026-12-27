@@ -207,6 +207,7 @@ jobs:
         env:
           TIERS: ${{ needs.plan.outputs.tiers }}
           CLOUD: ${{ matrix.cloud }}
+          GITHUB_TOKEN: ${{ github.token }} # Pulumi's provider lookups
         run: |
           set -uo pipefail
           mkdir -p results
