@@ -94,6 +94,30 @@ pub async fn check(args: &CheckArgs) -> Verdict {
     }
 }
 
+/// The report's JSON as the probe sent it, whatever its cases say: what a
+/// reader such as Meridian's `verify.endpoints` judges for itself. Retries
+/// until a report comes back or `wait` runs out.
+pub async fn fetch_report(base: &str, wait: Duration) -> Result<String, String> {
+    let url = format!("{}/v1/report", base.trim_end_matches('/'));
+    let deadline = Instant::now() + wait;
+    loop {
+        let attempt = match http::get(&url, Duration::from_secs(30)).await {
+            Ok(resp) => match serde_json::from_str::<Report>(&resp.body) {
+                Ok(_) => return Ok(resp.body),
+                Err(e) => format!(
+                    "{url}: HTTP {} with a body that is not a report: {e}",
+                    resp.status
+                ),
+            },
+            Err(e) => e,
+        };
+        if Instant::now() >= deadline {
+            return Err(attempt);
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
+
 fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")

@@ -13,9 +13,16 @@ spec:
     - name: "local: helm probe"
       run: lifecycle
       phases:
-        verify: {drift: none}
+        verify:
+          drift: none
+          # ClusterIP only: the api is asked from inside its pod.
+          endpoints:
+            - name: probe-api
+              command: [kubectl, --context, "${{ env('E2E_KUBE_CONTEXT', 'kind-meridian-e2e') }}", -n, "mer-helm-${{ meridian.run.id }}", exec, deploy/probe-api, -c, probe, --, /meridian-probe, report, --url, "http://127.0.0.1:8080", --wait, "60"]
+              require: [process, config, filesystem, dns, database]
       timeout: 15m
       expect:
         helm-probe: {outcome: applied}
       assert:
+        - endpoints['probe-api'].service.platform == 'helm'
         - stages['helm-probe'].outputs.ready_replicas == 2

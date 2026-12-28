@@ -22,7 +22,19 @@ spec:
       # The Secret's drift is a known failure (meridian-core issue 407), excused
       # for that one resource only by known-failures.json.
       phases:
-        verify: {drift: none}
+        verify:
+          drift: none
+          # Everything is ClusterIP: each probe is asked from inside its pod.
+          endpoints:
+            - name: probe-api
+              command: [kubectl, --context, "${{ env('E2E_KUBE_CONTEXT', 'kind-meridian-e2e') }}", -n, "mer-${{ meridian.run.id }}", exec, deploy/probe-api, -c, probe, --, /meridian-probe, report, --url, "http://127.0.0.1:8080", --wait, "60"]
+              require: [process, config, filesystem, dns, database]
+            - name: probe-web
+              command: [kubectl, --context, "${{ env('E2E_KUBE_CONTEXT', 'kind-meridian-e2e') }}", -n, "mer-${{ meridian.run.id }}", exec, deploy/probe-web, -c, probe, --, /meridian-probe, report, --url, "http://127.0.0.1:8080", --wait, "60"]
+              require: [process, dependencies]
       timeout: 15m
       expect:
         kubernetes-probe: {outcome: applied}
+      assert:
+        - endpoints['probe-api'].service.platform == 'kubernetes'
+        - endpoints['probe-web'].cases.dependencies.status == 'pass'

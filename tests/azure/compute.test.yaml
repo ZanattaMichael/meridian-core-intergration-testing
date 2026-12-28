@@ -21,7 +21,13 @@ spec:
       run: lifecycle
       select: cell=terraform
       phases:
-        verify: {drift: none}
+        verify:
+          drift: none
+          # The probe listens on the VM's loopback: asked over SSH from the VM.
+          endpoints:
+            - name: probe
+              command: [../../scripts/vm-report.sh, "${{ stages['azure-terraform-compute'].outputs.public_address }}", azureuser]
+              require: [process, config, filesystem, dns]
       timeout: 30m
       expect:
         azure-terraform-compute: {outcome: applied}

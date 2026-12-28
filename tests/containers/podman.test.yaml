@@ -14,7 +14,15 @@ spec:
     - name: "local: podman probe"
       run: lifecycle
       phases:
-        verify: {drift: none}
+        verify:
+          drift: none
+          # The api publishes no port: asked from inside its container.
+          endpoints:
+            - name: probe-api
+              command: [sudo, podman, exec, probe-api, /meridian-probe, report, --url, "http://127.0.0.1:8080", --wait, "60"]
+              require: [process, config, filesystem, dns, database]
       timeout: 15m
       expect:
         containers-podman: {outcome: applied}
+      assert:
+        - endpoints['probe-api'].service.platform == 'podman'

@@ -4,7 +4,7 @@
 
 | Workflow | When | Does | Secrets |
 |---|---|---|---|
-| `validate` | every pull request and push | format, lint and compile every environment against `latest` and `nightly`; the probe's tests against PostgreSQL; the local kind lab; actionlint, shellcheck, docs build and links | none |
+| `validate` | every pull request and push | format, lint and compile every environment against `nightly` (and `latest` again once a release reads `verify.endpoints`); the probe's tests against PostgreSQL; the local kind lab; actionlint, shellcheck, docs build and links | none |
 | `end-to-end` | nightly (free + local, `nightly`), Sundays (all tiers, `latest`), manual, `repository_dispatch`, `workflow_call` | the labs for the chosen clouds and tiers, then a sweep of the run | `cloud-e2e` |
 | `credentials` | manual, Mondays | signs in to each cloud and checks permissions; creates nothing | `cloud-e2e` |
 | `sweep` | every 6 hours, manual | removes everything past its expiry in each cloud | `cloud-e2e` |

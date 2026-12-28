@@ -14,7 +14,16 @@ spec:
     - name: "local: docker probe"
       run: lifecycle
       phases:
-        verify: {drift: none}
+        verify:
+          drift: none
+          # The api publishes 8080 on the runner's loopback only.
+          endpoints:
+            - name: probe-api
+              url: "${{ stages['containers-docker'].outputs.api_url }}/v1/report"
+              require: [process, config, filesystem, dns, database]
+              wait: 1m
       timeout: 15m
       expect:
         containers-docker: {outcome: applied}
+      assert:
+        - endpoints['probe-api'].service.platform == 'docker'
