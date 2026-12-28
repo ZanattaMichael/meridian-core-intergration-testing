@@ -73,7 +73,9 @@ runs:
         cargo build --release --locked --bins
         dir="$RUNNER_TEMP/meridian"
         mkdir -p "$dir"
-        find target/release -maxdepth 1 -type f -executable \( -name meridian -o -name 'meridian-target-*' \) -exec cp {} "$dir/" \;
+        # meridian.exe and meridian-target-*.exe on Windows; never the .d or .pdb beside them.
+        find target/release -maxdepth 1 -type f \( -name meridian -o -name meridian.exe -o -name 'meridian-target-*' \) \
+          ! -name '*.d' ! -name '*.pdb' -exec cp {} "$dir/" \;
         echo "$dir" >> "$GITHUB_PATH"
         # A build from source carries no plugin signatures.
         echo "MERIDIAN_PLUGIN_SIGNATURES=off" >> "$GITHUB_ENV"
