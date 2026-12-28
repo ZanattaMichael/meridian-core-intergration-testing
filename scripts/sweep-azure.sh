@@ -41,7 +41,10 @@ due() {
   fi
 }
 
-mapfile -t rows < <(list | jq -r '.[] | [.type, .id, .run, (.expires // "")] | @tsv')
+# A failed listing (an expired sign-in) must fail the sweep, never read as
+# an empty group.
+listed="$(list)" || { echo "could not list $rg" >&2; exit 1; }
+mapfile -t rows < <(jq -r '.[] | [.type, .id, .run, (.expires // "")] | @tsv' <<<"$listed")
 todo=()
 for row in "${rows[@]}"; do
   IFS=$'\t' read -r type id rtag etag <<<"$row"

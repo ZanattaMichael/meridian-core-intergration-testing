@@ -1,10 +1,11 @@
-# Azure services: functions, workflows and the probe as containers. One cell
-# at a time keeps what is up at once, and billed, to the smallest.
+# Azure services: functions, workflows and the probe as containers. All
+# three cells at once: each costs cents, and run one after another (and
+# rerun) they outlast the job's Azure sign-in.
 apiVersion: meridian/v1
 kind: Lab
 metadata:
   name: azure-services
 spec:
   environments: [../../tests/azure/services.test.yaml]
-  concurrency: 1
+  concurrency: 3
   expiry: 2h
