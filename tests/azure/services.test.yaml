@@ -100,6 +100,6 @@ spec:
         - expr: stages['azure-bicep-services'].outputs.bicep_upper == stages['azure-bicep-services'].outputs.meridian_upper
           message: Bicep's toUpper() and Meridian's upper() must agree
         - stages['azure-bicep-services'].outputs.bicep_base64 == stages['azure-bicep-services'].outputs.meridian_base64
-        - base64Decode(stages['azure-bicep-services'].outputs.bicep_base64) + '' != ''
+        - endsWith(base64Decode(stages['azure-bicep-services'].outputs.bicep_base64), '-bus')
         - stages['azure-bicep-services'].outputs.bicep_length == stages['azure-bicep-services'].outputs.meridian_length
         - length(stages['azure-bicep-services'].outputs.bicep_unique) == 13
