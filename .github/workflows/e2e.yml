@@ -154,6 +154,7 @@ jobs:
           azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           azure-resource-group: ${{ secrets.AZURE_RESOURCE_GROUP }}
           azure-location: ${{ secrets.AZURE_LOCATION }}
+          azure-services-location: ${{ secrets.AZURE_SERVICES_LOCATION }}
           gcp-workload-identity-provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           gcp-service-account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
           gcp-project-id: ${{ secrets.GCP_PROJECT_ID }}

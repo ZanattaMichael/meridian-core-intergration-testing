@@ -15,6 +15,7 @@ inputs:
   azure-subscription-id: {required: false, default: ""}
   azure-resource-group: {required: false, default: ""}
   azure-location: {required: false, default: ""}
+  azure-services-location: {required: false, default: ""}
   gcp-workload-identity-provider: {required: false, default: ""}
   gcp-service-account: {required: false, default: ""}
   gcp-project-id: {required: false, default: ""}
@@ -98,6 +99,7 @@ runs:
         AZURE_SUBSCRIPTION_ID: ${{ inputs.azure-subscription-id }}
         AZURE_RESOURCE_GROUP: ${{ inputs.azure-resource-group }}
         AZURE_LOCATION: ${{ inputs.azure-location }}
+        AZURE_SERVICES_LOCATION: ${{ inputs.azure-services-location }}
         GCP_PROJECT_ID: ${{ inputs.gcp-project-id }}
         GCP_REGION: ${{ inputs.gcp-region }}
       run: |
@@ -111,6 +113,23 @@ runs:
               [ -n "$loc" ] || loc="$(az group show --name "$AZURE_RESOURCE_GROUP" --query location -o tsv)"
               echo "E2E_AZURE_RESOURCE_GROUP=$AZURE_RESOURCE_GROUP"
               echo "E2E_AZURE_LOCATION=$loc"
+              # Logic Apps and Container Apps are not in every region. The
+              # services tier puts them in AZURE_SERVICES_LOCATION if set,
+              # else in the group's region when both are offered there, else
+              # in eastus.
+              svc="$AZURE_SERVICES_LOCATION"
+              if [ -z "$svc" ]; then
+                offered() {
+                  az provider show --namespace "$1" --query "resourceTypes[?resourceType=='$2'].locations[]" -o tsv |
+                    tr -d ' ' | tr '[:upper:]' '[:lower:]' | grep -qx "$loc"
+                }
+                if offered Microsoft.Logic workflows && offered Microsoft.App managedEnvironments; then
+                  svc="$loc"
+                else
+                  svc=eastus
+                fi
+              fi
+              echo "E2E_AZURE_SERVICES_LOCATION=$svc"
               # Terraform and OpenTofu's azurerm provider signs in by OIDC from the job's token.
               echo "ARM_USE_OIDC=true"
               echo "ARM_USE_CLI=false"

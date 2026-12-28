@@ -31,6 +31,8 @@ spec:
   variables:
     rg: "${{ env('E2E_AZURE_RESOURCE_GROUP', 'meridian-e2e') }}"
     location: "${{ env('E2E_AZURE_LOCATION', 'eastus') }}"
+    # Logic Apps are not in every region: see cloud-login.
+    flow_location: "${{ env('E2E_AZURE_SERVICES_LOCATION', env('E2E_AZURE_LOCATION', 'eastus')) }}"
     runner: "${{ env('E2E_RUNNER_CIDR', '192.0.2.1/32') }}"
     # Storage and Key Vault names: lower-case letters and digits, 3 to 24.
     short: "${{ substr(lower(replace(meridian.run.id ?? 'test', '-', '')), 0, 18) }}"
@@ -50,9 +52,10 @@ spec:
         version: "~> 4.0"
         features:
           key_vault:
-            # The identity cannot purge (a subscription action); a rerun
+            # The identity cannot purge the vault or its secrets; a rerun
             # with the same run id recovers the soft-deleted vault instead.
             purge_soft_delete_on_destroy: false
+            purge_soft_deleted_secrets_on_destroy: false
             recover_soft_deleted_key_vaults: true
         resource_provider_registrations: none
         storage_use_azuread: true
@@ -257,7 +260,7 @@ spec:
       params:
         name: "mer-${{ meridian.run.id ?? 'test' }}-flow"
         resource_group_name: "${{ var.rg }}"
-        location: "${{ var.location }}"
+        location: "${{ var.flow_location }}"
         access_control:
           trigger:
             allowed_caller_ip_address_range: ["${{ var.runner }}"]

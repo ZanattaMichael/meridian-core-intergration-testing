@@ -23,7 +23,8 @@ spec:
   target: terraform
   variables:
     rg: "${{ env('E2E_AZURE_RESOURCE_GROUP', 'meridian-e2e') }}"
-    location: "${{ env('E2E_AZURE_LOCATION', 'eastus') }}"
+    # Container Apps are not in every region: see cloud-login.
+    location: "${{ env('E2E_AZURE_SERVICES_LOCATION', env('E2E_AZURE_LOCATION', 'eastus')) }}"
     runner: "${{ env('E2E_RUNNER_CIDR', '192.0.2.1/32') }}"
     image: "${{ env('E2E_PROBE_IMAGE_REMOTE', 'ghcr.io/zanattamichael/meridian-probe:latest') }}"
     # Container App names: lower case, at most 32 characters.
