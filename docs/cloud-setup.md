@@ -22,6 +22,7 @@ without creating anything.
 | `AZURE_SUBSCRIPTION_ID` | Azure | printed |
 | `AZURE_RESOURCE_GROUP` | Azure | `meridian-e2e` |
 | `AZURE_LOCATION` | Azure | optional; the group's location when unset |
+| `AZURE_SERVICES_LOCATION` | Azure | optional; the region for Logic Apps and Container Apps (services tier). When unset: the group's region if it offers both, else `eastus` |
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | Google Cloud | printed by `cloud/gcp/bootstrap.sh` |
 | `GCP_SERVICE_ACCOUNT` | Google Cloud | printed |
 | `GCP_PROJECT_ID` | Google Cloud | the project |
