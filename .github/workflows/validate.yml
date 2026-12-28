@@ -156,7 +156,9 @@ jobs:
           bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
           ./actionlint -color
       - name: Scripts (shellcheck)
-        run: shellcheck scripts/*.sh
+        run: shellcheck scripts/*.sh cloud/*/*.sh
+      - name: Azure guardrails (bicep build)
+        run: az bicep install && az bicep build --file cloud/azure/guardrails/main.bicep --stdout > /dev/null
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"

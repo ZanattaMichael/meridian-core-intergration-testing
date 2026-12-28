@@ -7,8 +7,9 @@
 #
 # It makes: the resource group meridian-e2e, an app registration whose only
 # credential is a federation with this repository's cloud-e2e environment,
-# Contributor on that one group, the resource providers the suite uses, and a
-# monthly budget on the group. It prints the values to store as secrets.
+# Contributor on that one group and the resource providers the suite uses. It
+# prints the values to store as secrets. The budget, its stop switch and the
+# policy rules come from cloud/azure/guardrails.sh, run next.
 set -euo pipefail
 sub="${1:?usage: bootstrap.sh SUBSCRIPTION_ID [LOCATION] [BUDGET_EMAIL]}"
 location="${2:-eastus}"
@@ -19,7 +20,6 @@ environment="cloud-e2e"
 # subject exactly, so the federation names that form.
 subject="${E2E_OIDC_SUBJECT:-repo:ZanattaMichael@25074548/meridian-core-intergration-testing@1513319276:environment:$environment}"
 rg="meridian-e2e"
-budget_usd=5
 
 az account set --subscription "$sub"
 tenant="$(az account show --query tenantId -o tsv)"
@@ -58,15 +58,6 @@ fi
 
 az role assignment create --assignee "$app_id" --role Contributor --scope "$rg_id" -o none 2>/dev/null || true
 
-if [ -n "$email" ]; then
-  start="$(date -u +%Y-%m-01)"
-  az consumption budget create --budget-name meridian-e2e --amount "$budget_usd" \
-    --category cost --time-grain monthly --start-date "$start" --end-date 2030-12-31 \
-    --resource-group "$rg" -o none 2>/dev/null ||
-    echo "Budget not created: add one in the portal (Cost Management > Budgets) on $rg, alerting $email"
-  echo "Add $email to the budget's alert rules in the portal (the CLI cannot set them)."
-fi
-
 cat <<OUT
 
 Store these as secrets of the GitHub environment $environment:
@@ -75,4 +66,7 @@ Store these as secrets of the GitHub environment $environment:
   AZURE_SUBSCRIPTION_ID  $sub
   AZURE_RESOURCE_GROUP   $rg
   AZURE_LOCATION         $location
+
+Next, the budget, stop switch and policy rules:
+  cloud/azure/guardrails.sh $sub ${email:-YOUR_EMAIL}
 OUT
