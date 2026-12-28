@@ -46,7 +46,8 @@ Set `CreateOidcProvider=false` if the account already has `token.actions.githubu
 | The stack makes | Limits |
 |---|---|
 | GitHub's OIDC provider | |
-| Role `meridian-e2e` | assumable only by `repo:ZanattaMichael@25074548/meridian-core-intergration-testing@1513319276:environment:cloud-e2e` (the subject GitHub signs for this repository: owner and repository with their ids); one region; `t3.micro`/`t2.micro` only; no Elastic IPs, internet or NAT gateways; S3 only `mer-e2e-*`; CloudFormation only `aws-cloudformation-*` stacks |
+| Role `meridian-e2e` | assumable only by `repo:ZanattaMichael@25074548/meridian-core-intergration-testing@1513319276:environment:cloud-e2e` (the subject GitHub signs for this repository: owner and repository with their ids); one region; `t3.micro`/`t2.micro` only; no Elastic IPs or NAT gateways (internet gateways for the services tier's Fargate task); S3, Lambda, DynamoDB, SQS, SNS, SSM parameters and log groups only `mer-e2e-*`; ECS; IAM roles only `mer-e2e-*` and only with the boundary below; CloudFormation only `aws-cloudformation-*` stacks |
+| Policy `meridian-e2e-boundary` | the permissions boundary every role the suite makes must carry: logs, and the suite's own table, parameters, topic and queue |
 | Budget `meridian-e2e` | US$5 a month, email at 50%, 80%, 100% forecast |
 
 ## Azure
@@ -63,7 +64,7 @@ meridian-core-intergration-testing/cloud/azure/bootstrap.sh <subscription-id> ea
 | Resource group `meridian-e2e` | everything the suite makes goes here |
 | App registration `meridian-e2e` with one federated credential | subject `repo:ZanattaMichael@25074548/meridian-core-intergration-testing@1513319276:environment:cloud-e2e`; no client secret |
 | Contributor on the group | nothing outside it |
-| Providers Network, Storage, Compute registered | the identity cannot register them itself |
+| Providers registered: Network, Storage, Compute, Consumption; for the services tier Web, Logic, OperationalInsights, Insights, AlertsManagement, KeyVault, EventGrid, ServiceBus, App, ManagedIdentity | the identity cannot register them itself. An existing setup: run the script again, or `az provider register --namespace <each> --wait` |
 | Budget on the group | US$5 a month; add the alert email in the portal |
 
 ## Google Cloud
@@ -77,8 +78,8 @@ meridian-core-intergration-testing/cloud/gcp/bootstrap.sh <project-id> us-centra
 
 | The script makes | Limits |
 |---|---|
-| APIs: Compute, Storage, Cloud Asset, IAM Credentials, STS, Resource Manager | Cloud Asset is what the tag sweep searches |
-| Service account `meridian-e2e` | network admin, security admin, instance admin, storage admin, asset viewer |
+| APIs: Compute, Storage, Cloud Asset, IAM Credentials, STS, Resource Manager; for the services tier Cloud Functions, Cloud Build, Cloud Run, Artifact Registry, Pub/Sub, Secret Manager, BigQuery, Logging, Eventarc | Cloud Asset is what the tag sweep searches |
+| Service account `meridian-e2e` | network admin, security admin, instance admin, storage admin, asset viewer; for the services tier Cloud Functions developer, Cloud Run admin, Artifact Registry admin, Pub/Sub admin, Secret Manager admin, BigQuery data owner, logs config writer, and ID tokens for itself |
 | Workload Identity pool `github`, provider `meridian-e2e` | condition: this repository **and** environment `cloud-e2e` |
 
 Then **Billing → Budgets & alerts → Create budget**: scope the project, US$5, alerts at 50%, 80%,

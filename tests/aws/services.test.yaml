@@ -1,0 +1,87 @@
+# AWS services: a Lambda function called through the Lambda API, a Lambda
+# function CloudFormation calls itself, and the probe as Fargate containers.
+# Each case provisions, checks the answers against what Meridian worked out
+# from the same data, plans again (no change), destroys.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: aws-services
+spec:
+  documents:
+    - ../../environments/aws/terraform-functions.yaml
+    - ../../environments/aws/cloudformation-functions.yaml
+    - ../../environments/aws/terraform-containers.yaml
+  set:
+    numbers: [2, 3, 5, 7, 11, 13]
+    text: meridian e2e
+  cases:
+    # Offline: no cloud, no tool. Runs on every pull request.
+    - name: "compile: every aws services document"
+      expect:
+        aws-terraform-functions:
+          outcome: compiled
+          files:
+            main.tf.json:
+              contains:
+                - '"input": "{\"numbers\":[2,3,5,7,11,13],\"text\":\"meridian e2e\"}"'
+                # The SSM parameter Meridian works out: run id, total, hash prefix.
+                - '"value": "{\"run\":\"test\",\"sha\":\"257f72593f1b3dc0\",\"total\":41}"'
+        aws-cloudformation-functions:
+          outcome: compiled
+          files:
+            template.yaml:
+              contains: ["Value: 2,3,5,7,11,13", "Type: AWS::CloudFormation::CustomResource"]
+        aws-terraform-containers: {outcome: compiled}
+
+    - name: "services: lambda"
+      run: lifecycle
+      select: cell=functions
+      phases:
+        verify: {drift: none}
+      timeout: 30m
+      expect:
+        aws-terraform-functions: {outcome: applied}
+      assert:
+        - fromJson(stages['aws-terraform-functions'].outputs.answer).sum == sum(data.numbers)
+        - fromJson(stages['aws-terraform-functions'].outputs.answer).product == 30030
+        - fromJson(stages['aws-terraform-functions'].outputs.answer).min == min(data.numbers)
+        - fromJson(stages['aws-terraform-functions'].outputs.answer).max == max(data.numbers)
+        - fromJson(stages['aws-terraform-functions'].outputs.answer).count == length(data.numbers)
+        - fromJson(stages['aws-terraform-functions'].outputs.answer).upper == upper(data.text)
+        - fromJson(stages['aws-terraform-functions'].outputs.answer).sha256 == sha256(data.text)
+        - expr: fromJson(stages['aws-terraform-functions'].outputs.answer).parameter == fromJson(stages['aws-terraform-functions'].outputs.expected_parameter)
+          message: the function must read back the SSM parameter Meridian wrote
+        - fromJson(stages['aws-terraform-functions'].outputs.answer).parameter.total == sum(data.numbers)
+        - fromJson(stages['aws-terraform-functions'].outputs.answer).dynamodbRoundTrip
+        - fromJson(stages['aws-terraform-functions'].outputs.answer).published
+
+    - name: "services: cloudformation custom resource"
+      run: lifecycle
+      select: cell=cloudformation-functions
+      phases:
+        verify: {drift: none}
+      timeout: 30m
+      expect:
+        aws-cloudformation-functions: {outcome: applied}
+      assert:
+        - toNumber(stages['aws-cloudformation-functions'].outputs.sum) == sum(data.numbers)
+        - stages['aws-cloudformation-functions'].outputs.sum == stages['aws-cloudformation-functions'].outputs.expected_sum
+        - toNumber(stages['aws-cloudformation-functions'].outputs.product) == 30030
+        - toNumber(stages['aws-cloudformation-functions'].outputs.min) == min(data.numbers)
+        - toNumber(stages['aws-cloudformation-functions'].outputs.max) == max(data.numbers)
+        - stages['aws-cloudformation-functions'].outputs.upper == upper(data.text)
+        - stages['aws-cloudformation-functions'].outputs.sha256 == sha256(data.text)
+        - startsWith(stages['aws-cloudformation-functions'].outputs.table_arn, 'arn:aws:dynamodb:')
+
+    # The apply waits for a healthy task, and the probe's health check is its
+    # own `check`: an applied service has passed every case.
+    - name: "services: containers"
+      run: lifecycle
+      select: cell=containers
+      phases:
+        verify: {drift: none}
+      timeout: 30m
+      expect:
+        aws-terraform-containers: {outcome: applied}
+      assert:
+        - startsWith(stages['aws-terraform-containers'].outputs.cluster_arn, 'arn:aws:ecs:')

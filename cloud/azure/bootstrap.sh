@@ -24,7 +24,13 @@ budget_usd=5
 az account set --subscription "$sub"
 tenant="$(az account show --query tenantId -o tsv)"
 
-for ns in Microsoft.Network Microsoft.Storage Microsoft.Compute Microsoft.Consumption; do
+# Network, Storage, Compute: the free and compute tiers. The rest: the
+# services tier (Functions, Logic Apps, Log Analytics, Application Insights,
+# Key Vault, Event Grid, Service Bus, Container Apps, managed identities).
+for ns in Microsoft.Network Microsoft.Storage Microsoft.Compute Microsoft.Consumption \
+          Microsoft.Web Microsoft.Logic Microsoft.OperationalInsights Microsoft.Insights \
+          Microsoft.AlertsManagement Microsoft.KeyVault Microsoft.EventGrid Microsoft.ServiceBus \
+          Microsoft.App Microsoft.ManagedIdentity; do
   az provider register --namespace "$ns" --wait
 done
 

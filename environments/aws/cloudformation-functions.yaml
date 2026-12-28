@@ -1,0 +1,139 @@
+# AWS through cloudformation: a Lambda function written inline, called by
+# CloudFormation itself during the deployment through a custom resource. The
+# function works out the sum, product, extremes and SHA-256 of what the
+# template sends it; the stack's outputs read its answer (Fn::GetAtt on the
+# custom resource) beside the values Meridian worked out from the same data.
+# Also a DynamoDB table, an SQS queue and an SSM parameter. Free tier only.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: aws-cloudformation-functions
+  labels:
+    cloud: aws
+    target: cloudformation
+    tier: services
+    cell: cloudformation-functions
+spec:
+  target: cloudformation
+  variables:
+    name: "${{ lower(format('mer-e2e-%s', meridian.run.id ?? 'test')) }}"
+    numbers: "${{ data.numbers ?? [3, 5, 8, 13, 21] }}"
+    text: "${{ data.text ?? 'meridian' }}"
+    tags:
+      - {Key: meridian-lab-run, Value: "${{ meridian.run.id ?? 'test' }}"}
+      - {Key: meridian-lab-expires, Value: "${{ toString(meridian.lab.expires ?? 0) }}"}
+  resources:
+    - id: stack
+      type: stack
+      params:
+        name: "aws-cloudformation-functions-${{ meridian.run.id ?? 'test' }}"
+        region: "${{ env('E2E_AWS_REGION', 'us-east-1') }}"
+        capabilities: [CAPABILITY_NAMED_IAM]
+
+    - id: table
+      type: AWS::DynamoDB::Table
+      params:
+        TableName: "${{ var.name }}-cfn-items"
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions: [{AttributeName: id, AttributeType: S}]
+        KeySchema: [{AttributeName: id, KeyType: HASH}]
+        Tags: "${{ var.tags }}"
+
+    - id: queue
+      type: AWS::SQS::Queue
+      params:
+        QueueName: "${{ var.name }}-cfn-work"
+        MessageRetentionPeriod: 3600
+        Tags: "${{ var.tags }}"
+
+    - id: param
+      type: AWS::SSM::Parameter
+      params:
+        Name: "/${{ var.name }}/cfn-numbers"
+        Type: String
+        Value: "${{ join(map(var.numbers, 'n', toString(n)), ',') }}"
+
+    - id: role
+      type: AWS::IAM::Role
+      params:
+        RoleName: "${{ var.name }}-cfn-compute"
+        # Required by the suite's role: see cloud/aws/bootstrap.yaml.
+        PermissionsBoundary: "arn:aws:iam::${AWS::AccountId}:policy/meridian-e2e-boundary"
+        AssumeRolePolicyDocument:
+          Version: "2012-10-17"
+          Statement:
+            - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: "sts:AssumeRole"}
+        Policies:
+          - PolicyName: logs
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - {Effect: Allow, Action: ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"], Resource: "*"}
+        Tags: "${{ var.tags }}"
+
+    - id: compute
+      type: AWS::Lambda::Function
+      params:
+        FunctionName: "${{ var.name }}-cfn-compute"
+        Runtime: python3.12
+        Handler: index.handler
+        Architectures: [arm64]
+        MemorySize: 128
+        Timeout: 30
+        Role: ${role.Arn}
+        Tags: "${{ var.tags }}"
+        Code:
+          ZipFile: |
+            import hashlib
+            import cfnresponse
+
+            def handler(event, context):
+                if event["RequestType"] == "Delete":
+                    cfnresponse.send(event, context, cfnresponse.SUCCESS, {}, "compute")
+                    return
+                try:
+                    props = event["ResourceProperties"]
+                    numbers = [int(n) for n in props["Numbers"].split(",")]
+                    text = props["Text"]
+                    product = 1
+                    for n in numbers:
+                        product *= n
+                    data = {
+                        "Sum": str(sum(numbers)),
+                        "Product": str(product),
+                        "Min": str(min(numbers)),
+                        "Max": str(max(numbers)),
+                        "Upper": text.upper(),
+                        "Sha256": hashlib.sha256(text.encode()).hexdigest(),
+                    }
+                    cfnresponse.send(event, context, cfnresponse.SUCCESS, data, "compute")
+                except Exception as e:
+                    cfnresponse.send(event, context, cfnresponse.FAILED, {"Error": str(e)}, "compute")
+
+    # CloudFormation calls the function here and waits for its answer.
+    - id: calc
+      type: AWS::CloudFormation::CustomResource
+      params:
+        ServiceToken: ${compute.Arn}
+        Numbers: ${param.Value}
+        Text: "${{ var.text }}"
+
+  outputs:
+    - name: sum
+      value: ${calc.Sum}
+    - name: product
+      value: ${calc.Product}
+    - name: min
+      value: ${calc.Min}
+    - name: max
+      value: ${calc.Max}
+    - name: upper
+      value: ${calc.Upper}
+    - name: sha256
+      value: ${calc.Sha256}
+    - name: table_arn
+      value: ${table.Arn}
+    - name: queue_url
+      value: ${queue}
+    - name: expected_sum
+      value: "${{ toString(sum(var.numbers)) }}"

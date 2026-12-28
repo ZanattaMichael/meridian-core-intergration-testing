@@ -1,0 +1,395 @@
+# Azure serverless services through terraform, each one called and its
+# answer checked:
+#
+# - a Function App (Windows consumption plan, free grant) whose `compute`
+#   function adds, multiplies and hashes what it is sent, and reads a Key
+#   Vault secret through its managed identity;
+# - a Logic App (consumption) whose HTTP trigger answers with values its own
+#   expression functions (add, mul, concat, toUpper, length) work out;
+# - an Event Grid topic (Basic) that takes a CloudEvent and delivers it to a
+#   storage queue;
+# - Log Analytics (daily cap) and Application Insights, with the Function
+#   App's logs sent there by a diagnostic setting; a Service Bus namespace
+#   (Basic) and queue; a user-assigned identity.
+#
+# Meridian works out the request bodies, names, tags and expected answers
+# from data with its own functions; Terraform's http data source calls each
+# endpoint from the job, and the test compares the answers with what Meridian
+# worked out. Every public endpoint lets in the job's own address only
+# (E2E_RUNNER_CIDR), as the owner chose for Azure.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: azure-terraform-functions
+  labels:
+    cloud: azure
+    target: terraform
+    tier: services
+    cell: functions
+spec:
+  target: terraform
+  variables:
+    rg: "${{ env('E2E_AZURE_RESOURCE_GROUP', 'meridian-e2e') }}"
+    location: "${{ env('E2E_AZURE_LOCATION', 'eastus') }}"
+    runner: "${{ env('E2E_RUNNER_CIDR', '192.0.2.1/32') }}"
+    # Storage and Key Vault names: lower-case letters and digits, 3 to 24.
+    short: "${{ substr(lower(replace(meridian.run.id ?? 'test', '-', '')), 0, 18) }}"
+    tags:
+      meridian-lab-run: "${{ meridian.run.id ?? 'test' }}"
+      meridian-lab-expires: "${{ toString(meridian.lab.expires ?? 0) }}"
+      suite: meridian-e2e
+    # What the functions are sent, and what they must answer.
+    numbers: "${{ data.numbers ?? [3, 5, 8, 13, 21] }}"
+    text: "${{ data.text ?? 'meridian' }}"
+    secret_text: "${{ format('kv-%s-%s', meridian.run.id ?? 'test', substr(sha256(meridian.run.id ?? 'test'), 0, 12)) }}"
+  resources:
+    - id: azurerm
+      type: provider
+      params:
+        source: hashicorp/azurerm
+        version: "~> 4.0"
+        features:
+          key_vault:
+            # The identity cannot purge (a subscription action); a rerun
+            # with the same run id recovers the soft-deleted vault instead.
+            purge_soft_delete_on_destroy: false
+            recover_soft_deleted_key_vaults: true
+        resource_provider_registrations: none
+        storage_use_azuread: true
+
+    - id: http
+      type: provider
+      params:
+        source: hashicorp/http
+        version: "~> 3.4"
+
+    - id: me
+      type: data.azurerm_client_config
+      params: {}
+
+    - id: identity
+      type: azurerm_user_assigned_identity
+      params:
+        name: "mer-${{ meridian.run.id ?? 'test' }}-fn"
+        resource_group_name: "${{ var.rg }}"
+        location: "${{ var.location }}"
+        tags: "${{ var.tags }}"
+
+    - id: logs
+      type: azurerm_log_analytics_workspace
+      params:
+        name: "mer-${{ meridian.run.id ?? 'test' }}-logs"
+        resource_group_name: "${{ var.rg }}"
+        location: "${{ var.location }}"
+        sku: PerGB2018
+        retention_in_days: 30
+        # Ingestion stops for the day at about 100 MB: well inside the free 5 GB a month.
+        daily_quota_gb: 0.1
+        tags: "${{ var.tags }}"
+
+    - id: insights
+      type: azurerm_application_insights
+      params:
+        name: "mer-${{ meridian.run.id ?? 'test' }}-ai"
+        resource_group_name: "${{ var.rg }}"
+        location: "${{ var.location }}"
+        workspace_id: ${logs.id}
+        application_type: web
+        daily_data_cap_in_gb: 0.1
+        tags: "${{ var.tags }}"
+
+    - id: store
+      type: azurerm_storage_account
+      params:
+        name: "mer${{ var.short }}fn"
+        resource_group_name: "${{ var.rg }}"
+        location: "${{ var.location }}"
+        account_tier: Standard
+        account_replication_type: LRS
+        min_tls_version: TLS1_2
+        allow_nested_items_to_be_public: false
+        # The consumption plan's host reads its storage by key.
+        shared_access_key_enabled: true
+        tags: "${{ var.tags }}"
+
+    - id: events_queue
+      type: azurerm_storage_queue
+      params:
+        name: events
+        storage_account_id: ${store.id}
+
+    - id: vault
+      type: azurerm_key_vault
+      params:
+        name: "mer${{ var.short }}kv"
+        resource_group_name: "${{ var.rg }}"
+        location: "${{ var.location }}"
+        tenant_id: ${me.tenant_id}
+        sku_name: standard
+        soft_delete_retention_days: 7
+        purge_protection_enabled: false
+        tags: "${{ var.tags }}"
+
+    # Access policies, not RBAC: the identity has Contributor only, which
+    # cannot assign roles.
+    - id: vault_me
+      type: azurerm_key_vault_access_policy
+      params:
+        key_vault_id: ${vault.id}
+        tenant_id: ${me.tenant_id}
+        object_id: ${me.object_id}
+        secret_permissions: [Get, List, Set, Delete, Recover]
+
+    - id: vault_fn
+      type: azurerm_key_vault_access_policy
+      params:
+        key_vault_id: ${vault.id}
+        tenant_id: ${me.tenant_id}
+        object_id: ${identity.principal_id}
+        secret_permissions: [Get]
+
+    - id: secret
+      type: azurerm_key_vault_secret
+      params:
+        name: probe-text
+        value: "${{ var.secret_text }}"
+        key_vault_id: ${vault.id}
+      dependsOn:
+        - resource: vault_me
+
+    - id: plan
+      type: azurerm_service_plan
+      params:
+        name: "mer-${{ meridian.run.id ?? 'test' }}-plan"
+        resource_group_name: "${{ var.rg }}"
+        location: "${{ var.location }}"
+        os_type: Windows
+        sku_name: Y1
+        tags: "${{ var.tags }}"
+
+    - id: app
+      type: azurerm_windows_function_app
+      params:
+        name: "mer-${{ meridian.run.id ?? 'test' }}-fn"
+        resource_group_name: "${{ var.rg }}"
+        location: "${{ var.location }}"
+        service_plan_id: ${plan.id}
+        storage_account_name: ${store.name}
+        storage_account_access_key: ${store.primary_access_key}
+        https_only: true
+        functions_extension_version: "~4"
+        key_vault_reference_identity_id: ${identity.id}
+        identity:
+          type: UserAssigned
+          identity_ids: ["${identity.id}"]
+        app_settings:
+          MERIDIAN_RUN: "${{ meridian.run.id ?? 'test' }}"
+          # Resolved by the platform through the identity's access policy.
+          KV_SECRET: "@Microsoft.KeyVault(SecretUri=${secret.versionless_id})"
+        site_config:
+          application_insights_connection_string: ${insights.connection_string}
+          application_stack:
+            node_version: "~20"
+          ip_restriction_default_action: Deny
+          ip_restriction:
+            - name: e2e-runner
+              ip_address: "${{ var.runner }}"
+              action: Allow
+              priority: 100
+          scm_ip_restriction_default_action: Deny
+        tags: "${{ var.tags }}"
+      dependsOn:
+        - resource: vault_fn
+
+    - id: fn_compute
+      type: azurerm_function_app_function
+      params:
+        name: compute
+        function_app_id: ${app.id}
+        language: Javascript
+        file:
+          - name: index.js
+            content: |
+              const crypto = require('crypto');
+              const hash = (s) => crypto.createHash('sha256').update(s).digest('hex');
+              module.exports = async function (context, req) {
+                const body = req.body || {};
+                const numbers = (body.numbers || []).map(Number);
+                const sorted = numbers.slice().sort((a, b) => a - b);
+                const text = String(body.text || '');
+                const secret = process.env.KV_SECRET || '';
+                context.res = {
+                  status: 200,
+                  headers: { 'content-type': 'application/json' },
+                  body: {
+                    run: process.env.MERIDIAN_RUN,
+                    count: numbers.length,
+                    sum: numbers.reduce((a, b) => a + b, 0),
+                    product: numbers.reduce((a, b) => a * b, 1),
+                    min: sorted[0],
+                    max: sorted[sorted.length - 1],
+                    upper: text.toUpperCase(),
+                    sha256: hash(text),
+                    secretResolved: secret !== '' && !secret.startsWith('@Microsoft.KeyVault'),
+                    secretSha256: hash(secret)
+                  }
+                };
+              };
+        config_json: |
+          {"bindings": [
+            {"authLevel": "anonymous", "type": "httpTrigger", "direction": "in", "name": "req", "methods": ["post"]},
+            {"type": "http", "direction": "out", "name": "res"}
+          ]}
+
+    - id: diagnostics
+      type: azurerm_monitor_diagnostic_setting
+      params:
+        name: to-log-analytics
+        target_resource_id: ${app.id}
+        log_analytics_workspace_id: ${logs.id}
+        enabled_log:
+          - category: FunctionAppLogs
+        enabled_metric:
+          - category: AllMetrics
+
+    - id: flow
+      type: azurerm_logic_app_workflow
+      params:
+        name: "mer-${{ meridian.run.id ?? 'test' }}-flow"
+        resource_group_name: "${{ var.rg }}"
+        location: "${{ var.location }}"
+        access_control:
+          trigger:
+            allowed_caller_ip_address_range: ["${{ var.runner }}"]
+        tags: "${{ var.tags }}"
+
+    - id: flow_trigger
+      type: azurerm_logic_app_trigger_http_request
+      params:
+        name: request
+        logic_app_id: ${flow.id}
+        method: POST
+        schema: |
+          {"type": "object", "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}, "name": {"type": "string"}}}
+
+    - id: flow_answer
+      type: azurerm_logic_app_action_custom
+      params:
+        name: answer
+        logic_app_id: ${flow.id}
+        body: |
+          {
+            "type": "Response",
+            "kind": "Http",
+            "runAfter": {},
+            "inputs": {
+              "statusCode": 200,
+              "headers": {"content-type": "application/json"},
+              "body": {
+                "sum": "@add(triggerBody()?['a'], triggerBody()?['b'])",
+                "product": "@mul(triggerBody()?['a'], triggerBody()?['b'])",
+                "greeting": "@concat('hello ', toUpper(triggerBody()?['name']))",
+                "length": "@length(triggerBody()?['name'])"
+              }
+            }
+          }
+      dependsOn:
+        - resource: flow_trigger
+
+    - id: topic
+      type: azurerm_eventgrid_topic
+      params:
+        name: "mer-${{ meridian.run.id ?? 'test' }}-topic"
+        resource_group_name: "${{ var.rg }}"
+        location: "${{ var.location }}"
+        input_schema: CloudEventSchemaV1_0
+        inbound_ip_rule:
+          - {ip_mask: "${{ var.runner }}", action: Allow}
+        tags: "${{ var.tags }}"
+
+    - id: topic_to_queue
+      type: azurerm_eventgrid_event_subscription
+      params:
+        name: to-queue
+        scope: ${topic.id}
+        event_delivery_schema: CloudEventSchemaV1_0
+        storage_queue_endpoint:
+          storage_account_id: ${store.id}
+          queue_name: ${events_queue.name}
+
+    - id: bus
+      type: azurerm_servicebus_namespace
+      params:
+        name: "mer-${{ meridian.run.id ?? 'test' }}-bus"
+        resource_group_name: "${{ var.rg }}"
+        location: "${{ var.location }}"
+        sku: Basic
+        tags: "${{ var.tags }}"
+
+    - id: bus_queue
+      type: azurerm_servicebus_queue
+      params:
+        name: work
+        namespace_id: ${bus.id}
+        max_delivery_count: 5
+
+    # The calls, made from the job while Terraform applies. A cold start
+    # answers 5xx for a while; retry covers it.
+    - id: call_compute
+      type: data.http
+      params:
+        url: "https://${app.default_hostname}/api/compute"
+        method: POST
+        request_headers: {Content-Type: application/json}
+        request_body: "${{ toJson({numbers: var.numbers, text: var.text}) }}"
+        retry: {attempts: 12, min_delay_ms: 5000, max_delay_ms: 20000}
+      dependsOn:
+        - resource: fn_compute
+        - resource: secret
+
+    - id: call_flow
+      type: data.http
+      params:
+        url: ${flow_trigger.callback_url}
+        method: POST
+        request_headers: {Content-Type: application/json}
+        request_body: "${{ toJson({a: first(var.numbers), b: last(var.numbers), name: var.text}) }}"
+        retry: {attempts: 6, min_delay_ms: 5000, max_delay_ms: 20000}
+      dependsOn:
+        - resource: flow_answer
+
+    - id: call_topic
+      type: data.http
+      params:
+        url: ${topic.endpoint}
+        method: POST
+        request_headers:
+          Content-Type: application/cloudevents+json; charset=utf-8
+          aeg-sas-key: ${topic.primary_access_key}
+        request_body: "${{ toJson({specversion: '1.0', id: meridian.run.id ?? 'test', source: 'meridian-e2e', type: 'meridian.e2e.check', data: {numbers: var.numbers}}) }}"
+        retry: {attempts: 6, min_delay_ms: 5000, max_delay_ms: 20000}
+      dependsOn:
+        - resource: topic_to_queue
+
+  outputs:
+    - name: function_host
+      value: ${app.default_hostname}
+    - name: compute_status
+      value: ${call_compute.status_code}
+    - name: compute_answer
+      value: ${call_compute.response_body}
+    - name: flow_answer
+      value: ${call_flow.response_body}
+    - name: topic_status
+      value: ${call_topic.status_code}
+    - name: workspace_id
+      value: ${logs.workspace_id}
+    - name: insights_app_id
+      value: ${insights.app_id}
+    - name: bus_queue_id
+      value: ${bus_queue.id}
+    # Worked out by Meridian, compared with what the cloud answered.
+    - name: expected_sum
+      value: "${{ toString(sum(var.numbers)) }}"
+    - name: expected_secret_sha256
+      value: "${{ sha256(var.secret_text) }}"

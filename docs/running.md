@@ -5,7 +5,7 @@
 | Workflow | When | Does | Secrets |
 |---|---|---|---|
 | `validate` | every pull request and push | format, lint and compile every environment against `latest` and `nightly`; the probe's tests against PostgreSQL; the local kind lab; actionlint, shellcheck, docs build and links | none |
-| `end-to-end` | nightly (free + local, `nightly`), Sundays (all tiers, `latest`), manual, `repository_dispatch`, `workflow_call` | the labs for the chosen clouds and tiers, then a sweep of the run | `cloud-e2e` |
+| `end-to-end` | nightly (free + local, `nightly`), Sundays (free, compute and windows, `latest`), Wednesdays (services, `nightly`), manual, `repository_dispatch`, `workflow_call` | the labs for the chosen clouds and tiers, then a sweep of the run | `cloud-e2e` |
 | `credentials` | manual, Mondays | signs in to each cloud and checks permissions; creates nothing | `cloud-e2e` |
 | `sweep` | every 6 hours, manual | removes everything past its expiry in each cloud | `cloud-e2e` |
 | `probe-image` | push to `main` touching `probe/` or `schemas/` | publishes `ghcr.io/zanattamichael/meridian-probe` | `GITHUB_TOKEN` |
@@ -19,7 +19,7 @@ Actions → **end-to-end** → Run workflow:
 |---|---|
 | `meridian` | `latest`, `nightly`, a version (`0.2.0`), or `ref:<branch, tag or sha>` to build meridian-core from source |
 | `clouds` | any of `local,aws,azure,gcp` |
-| `tier` | `free`, `compute`, `windows` (DSC on a Windows VM, AWS) or `all` |
+| `tier` | `free`, `compute`, `windows` (DSC on a Windows VM, AWS), `services` (functions, workflows and the probe as containers) or `all` |
 
 Results: the job summary holds each lab's report; the `e2e-<cloud>` artifact holds JUnit, the
 `lab run` JSON and `results.json`; `e2e-local` also holds every pod's log.

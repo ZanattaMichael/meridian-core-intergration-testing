@@ -24,6 +24,11 @@ number="$(gcloud projects describe "$project" --format='value(projectNumber)')"
 gcloud services enable compute.googleapis.com storage.googleapis.com cloudasset.googleapis.com \
   iamcredentials.googleapis.com sts.googleapis.com cloudresourcemanager.googleapis.com \
   iap.googleapis.com
+# The services tier: Cloud Functions (built by Cloud Build, run on Cloud Run),
+# Artifact Registry, Pub/Sub, Secret Manager, BigQuery, Logging.
+gcloud services enable cloudfunctions.googleapis.com cloudbuild.googleapis.com run.googleapis.com \
+  artifactregistry.googleapis.com pubsub.googleapis.com secretmanager.googleapis.com \
+  bigquery.googleapis.com logging.googleapis.com eventarc.googleapis.com
 
 gcloud iam service-accounts describe "$sa@$project.iam.gserviceaccount.com" >/dev/null 2>&1 ||
   gcloud iam service-accounts create "$sa" --display-name "meridian end-to-end suite"
@@ -31,13 +36,22 @@ email="$sa@$project.iam.gserviceaccount.com"
 
 for role in roles/compute.networkAdmin roles/compute.securityAdmin roles/compute.instanceAdmin.v1 \
             roles/storage.admin roles/cloudasset.viewer roles/serviceusage.serviceUsageConsumer \
-            roles/iap.tunnelResourceAccessor; do
+            roles/iap.tunnelResourceAccessor \
+            roles/cloudfunctions.developer roles/run.admin roles/artifactregistry.admin \
+            roles/pubsub.admin roles/secretmanager.admin roles/bigquery.dataOwner roles/logging.configWriter; do
   gcloud projects add-iam-policy-binding "$project" --member "serviceAccount:$email" --role "$role" \
     --condition=None >/dev/null
 done
 # A VM runs as the project's default compute service account; let the suite attach it.
 gcloud iam service-accounts add-iam-policy-binding "$number-compute@developer.gserviceaccount.com" \
   --member "serviceAccount:$email" --role roles/iam.serviceAccountUser >/dev/null 2>&1 || true
+# The services tier calls its own Cloud Function and Cloud Run service with an
+# ID token for this account, which it mints for itself.
+gcloud iam service-accounts add-iam-policy-binding "$email" \
+  --member "serviceAccount:$email" --role roles/iam.serviceAccountOpenIdTokenCreator >/dev/null
+# Cloud Build builds a function's code as the default compute account (new projects).
+gcloud projects add-iam-policy-binding "$project" --member "serviceAccount:$number-compute@developer.gserviceaccount.com" \
+  --role roles/cloudbuild.builds.builder --condition=None >/dev/null
 
 gcloud iam workload-identity-pools describe "$pool" --location global >/dev/null 2>&1 ||
   gcloud iam workload-identity-pools create "$pool" --location global --display-name "GitHub Actions"

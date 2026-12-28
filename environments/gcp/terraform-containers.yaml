@@ -1,0 +1,167 @@
+# The probe application as containers on Google Cloud Run (inside the free
+# monthly grant), through terraform: one service whose instance runs the
+# probe with PostgreSQL beside it as a sidecar (localhost). Cloud Run starts
+# the probe only once PostgreSQL's startup probe passes.
+#
+# Cloud Run pulls only from Artifact Registry and Docker Hub, so the probe's
+# image comes through an Artifact Registry remote repository in front of
+# ghcr.io (a few MB stored, inside the free 0.5 GB). The service takes no
+# unauthenticated calls: the job reads its report with an ID token for the
+# suite's own service account, and the test checks every case passed.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: gcp-terraform-containers
+  labels:
+    cloud: gcp
+    target: terraform
+    tier: services
+    cell: containers
+spec:
+  target: terraform
+  variables:
+    project: "${{ env('E2E_GCP_PROJECT', 'meridian-e2e') }}"
+    region: "${{ env('E2E_GCP_REGION', 'us-central1') }}"
+    name: "${{ substr(lower(format('mer-%s', meridian.run.id ?? 'test')), 0, 24) }}"
+    image_path: "${{ trimPrefix(env('E2E_PROBE_IMAGE_REMOTE', 'ghcr.io/zanattamichael/meridian-probe:latest'), 'ghcr.io/') }}"
+    labels:
+      meridian-lab-run: "${{ lower(meridian.run.id ?? 'test') }}"
+      meridian-lab-expires: "${{ toString(meridian.lab.expires ?? 0) }}"
+      suite: meridian-e2e
+  resources:
+    - id: google
+      type: provider
+      params:
+        source: hashicorp/google
+        version: "~> 6.0"
+        project: "${{ var.project }}"
+        region: "${{ var.region }}"
+        default_labels: "${{ var.labels }}"
+
+    - id: http
+      type: provider
+      params:
+        source: hashicorp/http
+        version: "~> 3.4"
+
+    - id: random
+      type: provider
+      params:
+        source: hashicorp/random
+        version: "~> 3.6"
+
+    - id: me
+      type: data.google_client_openid_userinfo
+      params: {}
+
+    - id: db_password
+      type: random_password
+      params:
+        length: 32
+        special: false
+
+    - id: ghcr
+      type: google_artifact_registry_repository
+      params:
+        repository_id: "${{ var.name }}-ghcr"
+        location: "${{ var.region }}"
+        format: DOCKER
+        mode: REMOTE_REPOSITORY
+        remote_repository_config:
+          description: ghcr.io
+          docker_repository:
+            custom_repository: {uri: "https://ghcr.io"}
+        cleanup_policies:
+          - id: delete-all-after-a-day
+            action: DELETE
+            condition: {older_than: 86400s}
+
+    - id: hub
+      type: google_artifact_registry_repository
+      params:
+        repository_id: "${{ var.name }}-hub"
+        location: "${{ var.region }}"
+        format: DOCKER
+        mode: REMOTE_REPOSITORY
+        remote_repository_config:
+          description: Docker Hub
+          docker_repository:
+            public_repository: DOCKER_HUB
+        cleanup_policies:
+          - id: delete-all-after-a-day
+            action: DELETE
+            condition: {older_than: 86400s}
+
+    - id: service
+      type: google_cloud_run_v2_service
+      params:
+        name: "${{ var.name }}-probe"
+        location: "${{ var.region }}"
+        ingress: INGRESS_TRAFFIC_ALL
+        deletion_protection: false
+        template:
+          scaling: {min_instance_count: 0, max_instance_count: 1}
+          containers:
+            - name: probe
+              image: "${{ var.region }}-docker.pkg.dev/${{ var.project }}/${ghcr.repository_id}/${{ var.image_path }}"
+              depends_on: [postgres]
+              ports: {container_port: 8080}
+              resources:
+                limits: {cpu: "1", memory: 512Mi}
+                cpu_idle: true
+              env:
+                - {name: PROBE_SERVICE_NAME, value: probe-api}
+                - {name: PROBE_PLATFORM, value: gcp-cloud-run}
+                - {name: PROBE_DATA_DIR, value: /tmp}
+                - {name: TIER, value: api}
+                - {name: PROBE_EXPECT_ENV_TIER, value: api}
+                - {name: PROBE_DATABASE_URL, value: "host=localhost user=probe dbname=probe password=${db_password.result}"}
+              startup_probe:
+                http_get: {path: /healthz, port: 8080}
+                period_seconds: 3
+                failure_threshold: 20
+            - name: postgres
+              image: "${{ var.region }}-docker.pkg.dev/${{ var.project }}/${hub.repository_id}/library/postgres:17-alpine"
+              resources:
+                limits: {cpu: "1", memory: 512Mi}
+              env:
+                - {name: POSTGRES_USER, value: probe}
+                - {name: POSTGRES_DB, value: probe}
+                - {name: POSTGRES_PASSWORD, value: "${db_password.result}"}
+              startup_probe:
+                tcp_socket: {port: 5432}
+                period_seconds: 3
+                failure_threshold: 30
+
+    # Only the suite's own identity may call the service.
+    - id: invoker
+      type: google_cloud_run_v2_service_iam_member
+      params:
+        name: ${service.name}
+        location: "${{ var.region }}"
+        role: roles/run.invoker
+        member: "serviceAccount:${me.email}"
+
+    - id: token
+      type: data.google_service_account_id_token
+      params:
+        target_audience: ${service.uri}
+        target_service_account: ${me.email}
+      dependsOn:
+        - resource: invoker
+
+    - id: report
+      type: data.http
+      params:
+        url: "${service.uri}/v1/report"
+        request_headers:
+          Authorization: "Bearer ${token.id_token}"
+        retry: {attempts: 20, min_delay_ms: 10000, max_delay_ms: 30000}
+
+  outputs:
+    - name: service_uri
+      value: ${service.uri}
+    - name: report_status
+      value: ${report.status_code}
+    - name: report
+      value: ${report.response_body}

@@ -1,0 +1,10 @@
+# Google Cloud services: a Cloud Function and the probe on Cloud Run. One cell
+# at a time keeps what is up at once, and billed, to the smallest.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: gcp-services
+spec:
+  environments: [../../tests/gcp/services.test.yaml]
+  concurrency: 1
+  expiry: 2h

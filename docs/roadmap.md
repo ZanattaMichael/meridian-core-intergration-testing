@@ -20,4 +20,6 @@
 | A Kubernetes Secret with `stringData` always plans as an update ([#407](https://github.com/ZanattaMichael/meridian-core/issues/407)) | the kubernetes cell's drift check fails | `known-failures.json`, for that one resource |
 | Salt destroy applies `<sls>.destroy`, which Salt reads as a directory ([#411](https://github.com/ZanattaMichael/meridian-core/issues/411)) | the salt cell's destroy fails | `known-failures.json` with `destroyMayFail` (the runner is thrown away) |
 | DSC v2 destroy of a `PSDscResources/Registry` resource fails ([#412](https://github.com/ZanattaMichael/meridian-core/issues/412)) | the dsc v2 cell's destroy fails | as above |
+| Terraform and OpenTofu refused `data.http` (a data source named as its provider) | the services tier cannot call its endpoints | fixed in [meridian-core#423](https://github.com/ZanattaMichael/meridian-core/pull/423); until a release has it, the services documents compile only on `nightly` or a `ref:` build |
+| `meridian lint` refused CloudFormation `Custom::<Name>` types that `compile` accepts | lint fails on a `Custom::` resource | `AWS::CloudFormation::CustomResource`, which both accept; fixed in the same pull request |
 | Probes (meridian-core issue 223) | Meridian cannot call an HTTP endpoint in `verify` | the check Job inside the apply; the probe's schema is ready for 223 to read |

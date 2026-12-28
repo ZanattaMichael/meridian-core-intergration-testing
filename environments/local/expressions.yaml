@@ -1,0 +1,188 @@
+# Values worked out by Meridian's own functions, carried through a real
+# Terraform apply on the runner with no cloud: Terraform's built-in
+# terraform_data holds each value, and outputs read it back from the state.
+# The test checks every answer against a known literal, so a change in any
+# function, in how a value is placed, or in how the target writes it, fails.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: local-expressions
+  labels:
+    cloud: local
+    target: terraform
+    cell: expressions
+spec:
+  target: terraform
+  variables:
+    numbers: "${{ data.numbers ?? [4, 8, 15, 16, 23, 42] }}"
+    servers: "${{ data.servers ?? [] }}"
+    base: "${{ data.base ?? '10.70.0.0/16' }}"
+    # Variables read variables declared before them.
+    total: "${{ sum(var.numbers) }}"
+    mean: "${{ var.total / length(var.numbers) }}"
+    big: "${{ filter(var.numbers, 'n', n > 10) }}"
+    subnets: "${{ map(range(3), 'i', cidrSubnet(var.base, 8, i)) }}"
+    env: "${{ data.env ?? 'dev' }}"
+    size: "${{ var.env == 'prod' ? 'large' : (var.env == 'staging' ? 'medium' : 'small') }}"
+  conditions:
+    many: length(var.numbers) > 5 && var.total > 100
+  resources:
+    - id: numbers
+      type: terraform_data
+      params:
+        input:
+          total: "${{ var.total }}"
+          mean: "${{ var.mean }}"
+          rounded: "${{ round(var.total / 7, 2) }}"
+          smallest: "${{ min(var.numbers) }}"
+          largest: "${{ max(var.numbers) }}"
+          big: "${{ join(map(var.big, 'n', toString(n)), ',') }}"
+          doubled: "${{ join(map(var.numbers, 'n', toString(n * 2)), ',') }}"
+          descending: "${{ join(map(reverse(sort(var.numbers)), 'n', toString(n)), ',') }}"
+          middle: "${{ join(map(slice(var.numbers, 1, -1), 'n', toString(n)), ',') }}"
+          pairs: "${{ toJson(zip(slice(var.numbers, 0, 3), ['a', 'b', 'c'])) }}"
+          remainder: "${{ var.total % 10 }}"
+          many: "${{ cond.many }}"
+
+    - id: text
+      type: terraform_data
+      params:
+        input:
+          name: "${{ format('%s-%d', lower(title('meridian core')), length(var.numbers)) }}"
+          title: "${{ title('hello meridian world') }}"
+          slug: "${{ regexReplace(lower('Meridian Core 0.2!'), '[^a-z0-9]+', '-') }}"
+          words: "${{ join(reverse(split('a,b,c', ',')), '|') }}"
+          trimmed: "${{ trimSuffix(trimPrefix('mer-e2e-run.conf', 'mer-'), '.conf') }}"
+          part: "${{ substr('abcdefgh', 2, 3) }}"
+          quoted: "${{ quote('say \"hi\"') }}"
+          size: "${{ var.size }}"
+          url: "${{ urlEncode('a b&c=d') }}"
+          sha: "${{ sha256('meridian') }}"
+          b64: "${{ base64Encode('meridian e2e') }}"
+          roundtrip: "${{ base64Decode(base64Encode('round trip')) }}"
+          json: "${{ toJson(fromJson('{\"b\": [1, 2], \"a\": true}')) }}"
+          found: "${{ regexFind('build-2026-12-28', '[0-9]{4}') }}"
+
+    - id: network
+      type: terraform_data
+      params:
+        input:
+          subnets: "${{ join(var.subnets, ',') }}"
+          gateway: "${{ cidrHost(first(var.subnets), 1) }}"
+          last_host: "${{ cidrHost(first(var.subnets), -2) }}"
+          netmask: "${{ cidrNetmask(cidrSubnet(var.base, 4, 0)) }}"
+          inside: "${{ cidrContains(var.base, cidrHost(last(var.subnets), 10)) }}"
+          version_ok: "${{ semverSatisfies('1.6.2', '>=1.6 <2') }}"
+          version_order: "${{ semverCompare('0.10.0', '0.9.9') }}"
+          path: "${{ joinPath(dirname('/etc/meridian/site.yaml'), 'conf.d', basename('/tmp/web.conf')) }}"
+
+    - id: inventory
+      type: terraform_data
+      params:
+        input:
+          web: "${{ join(sort(pluck(where(var.servers, 'role', 'web'), 'name')), ',') }}"
+          roles: "${{ join(keys(groupBy(var.servers, 'role')), ',') }}"
+          count_by_role: "${{ toJson(map(entries(groupBy(var.servers, 'role')), 'e', [e.key, length(e.value)])) }}"
+          ports: "${{ join(map(unique(flatten(pluck(var.servers, 'ports'))), 'p', toString(p)), ',') }}"
+          settings: "${{ toJson(deepMerge({db: {host: 'a', port: 5432}}, {db: {host: 'b'}}, {cache: true})) }}"
+          picked: "${{ toJson(pick({a: 1, b: 2, c: 3}, ['a', 'c'])) }}"
+          any_db: "${{ any(map(var.servers, 's', s.role == 'db')) }}"
+          all_named: "${{ all(map(var.servers, 's', defined(s.name))) }}"
+          fallback: "${{ lookup({a: 1}, 'missing', 'none') }}"
+
+    # Terraform works this one out from the first's state, so the apply
+    # carries a Meridian value into a reference the tool resolves.
+    - id: chained
+      type: terraform_data
+      params:
+        input: "total=${numbers.output.total} size=${{ var.size }}"
+
+  outputs:
+    - name: total
+      value: ${numbers.output.total}
+    - name: mean
+      value: ${numbers.output.mean}
+    - name: rounded
+      value: ${numbers.output.rounded}
+    - name: smallest
+      value: ${numbers.output.smallest}
+    - name: largest
+      value: ${numbers.output.largest}
+    - name: big
+      value: ${numbers.output.big}
+    - name: doubled
+      value: ${numbers.output.doubled}
+    - name: descending
+      value: ${numbers.output.descending}
+    - name: middle
+      value: ${numbers.output.middle}
+    - name: pairs
+      value: ${numbers.output.pairs}
+    - name: remainder
+      value: ${numbers.output.remainder}
+    - name: many
+      value: ${numbers.output.many}
+    - name: name
+      value: ${text.output.name}
+    - name: title
+      value: ${text.output.title}
+    - name: slug
+      value: ${text.output.slug}
+    - name: words
+      value: ${text.output.words}
+    - name: trimmed
+      value: ${text.output.trimmed}
+    - name: part
+      value: ${text.output.part}
+    - name: quoted
+      value: ${text.output.quoted}
+    - name: size
+      value: ${text.output.size}
+    - name: url
+      value: ${text.output.url}
+    - name: sha
+      value: ${text.output.sha}
+    - name: b64
+      value: ${text.output.b64}
+    - name: roundtrip
+      value: ${text.output.roundtrip}
+    - name: json
+      value: ${text.output.json}
+    - name: found
+      value: ${text.output.found}
+    - name: subnets
+      value: ${network.output.subnets}
+    - name: gateway
+      value: ${network.output.gateway}
+    - name: last_host
+      value: ${network.output.last_host}
+    - name: netmask
+      value: ${network.output.netmask}
+    - name: inside
+      value: ${network.output.inside}
+    - name: version_ok
+      value: ${network.output.version_ok}
+    - name: version_order
+      value: ${network.output.version_order}
+    - name: path
+      value: ${network.output.path}
+    - name: web
+      value: ${inventory.output.web}
+    - name: roles
+      value: ${inventory.output.roles}
+    - name: count_by_role
+      value: ${inventory.output.count_by_role}
+    - name: ports
+      value: ${inventory.output.ports}
+    - name: settings
+      value: ${inventory.output.settings}
+    - name: picked
+      value: ${inventory.output.picked}
+    - name: any_db
+      value: ${inventory.output.any_db}
+    - name: all_named
+      value: ${inventory.output.all_named}
+    - name: fallback
+      value: ${inventory.output.fallback}
+    - name: chained
+      value: ${chained.output}

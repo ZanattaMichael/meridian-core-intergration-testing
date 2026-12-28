@@ -1,0 +1,252 @@
+# Google Cloud serverless services through terraform, each one called and
+# its answer checked, inside the free tier:
+#
+# - a Cloud Function (2nd gen, Python) that adds, multiplies and hashes what
+#   it is sent, reads a Secret Manager secret as an environment variable and
+#   publishes to a Pub/Sub topic;
+# - a Pub/Sub subscription on that topic, a BigQuery dataset and table, a
+#   log-based metric.
+#
+# The function takes no unauthenticated calls: the job calls it with an ID
+# token for the suite's own service account (the only invoker). Meridian works
+# out the request, the secret and the expected answers from data with its
+# own functions; the test compares them with the function's answer.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: gcp-terraform-functions
+  labels:
+    cloud: gcp
+    target: terraform
+    tier: services
+    cell: functions
+spec:
+  target: terraform
+  variables:
+    project: "${{ env('E2E_GCP_PROJECT', 'meridian-e2e') }}"
+    region: "${{ env('E2E_GCP_REGION', 'us-central1') }}"
+    name: "${{ substr(lower(format('mer-%s', meridian.run.id ?? 'test')), 0, 24) }}"
+    dataset: "${{ lower(replace(format('mer_%s', meridian.run.id ?? 'test'), '-', '_')) }}"
+    numbers: "${{ data.numbers ?? [3, 5, 8, 13, 21] }}"
+    text: "${{ data.text ?? 'meridian' }}"
+    secret_text: "${{ format('sm-%s-%s', meridian.run.id ?? 'test', substr(sha256(meridian.run.id ?? 'test'), 0, 12)) }}"
+    labels:
+      meridian-lab-run: "${{ lower(meridian.run.id ?? 'test') }}"
+      meridian-lab-expires: "${{ toString(meridian.lab.expires ?? 0) }}"
+      suite: meridian-e2e
+  resources:
+    - id: google
+      type: provider
+      params:
+        source: hashicorp/google
+        version: "~> 6.0"
+        project: "${{ var.project }}"
+        region: "${{ var.region }}"
+        default_labels: "${{ var.labels }}"
+
+    - id: http
+      type: provider
+      params:
+        source: hashicorp/http
+        version: "~> 3.4"
+
+    - id: archive
+      type: provider
+      params:
+        source: hashicorp/archive
+        version: "~> 2.4"
+
+    - id: me
+      type: data.google_client_openid_userinfo
+      params: {}
+
+    - id: runtime
+      type: data.google_compute_default_service_account
+      params: {}
+
+    - id: topic
+      type: google_pubsub_topic
+      params:
+        name: "${{ var.name }}-events"
+        message_retention_duration: 3600s
+
+    - id: subscription
+      type: google_pubsub_subscription
+      params:
+        name: "${{ var.name }}-events"
+        topic: ${topic.id}
+        message_retention_duration: 3600s
+        expiration_policy: {ttl: 86400s}
+
+    - id: topic_publisher
+      type: google_pubsub_topic_iam_member
+      params:
+        topic: ${topic.id}
+        role: roles/pubsub.publisher
+        member: "serviceAccount:${runtime.email}"
+
+    - id: secret
+      type: google_secret_manager_secret
+      params:
+        secret_id: "${{ var.name }}-text"
+        replication: {auto: {}}
+
+    - id: secret_v1
+      type: google_secret_manager_secret_version
+      params:
+        secret: ${secret.id}
+        secret_data: "${{ var.secret_text }}"
+
+    - id: secret_reader
+      type: google_secret_manager_secret_iam_member
+      params:
+        secret_id: ${secret.id}
+        role: roles/secretmanager.secretAccessor
+        member: "serviceAccount:${runtime.email}"
+
+    - id: dataset
+      type: google_bigquery_dataset
+      params:
+        dataset_id: "${{ var.dataset }}"
+        location: US
+        default_table_expiration_ms: 86400000
+        delete_contents_on_destroy: true
+
+    - id: results
+      type: google_bigquery_table
+      params:
+        dataset_id: ${dataset.dataset_id}
+        table_id: results
+        deletion_protection: false
+        schema: |
+          [{"name": "run", "type": "STRING"}, {"name": "total", "type": "INTEGER"}]
+
+    - id: metric
+      type: google_logging_metric
+      params:
+        name: "${{ var.name }}-calls"
+        filter: "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${{ var.name }}-compute\""
+        metric_descriptor: {metric_kind: DELTA, value_type: INT64}
+
+    - id: source_bucket
+      type: google_storage_bucket
+      params:
+        name: "${{ var.name }}-src-${{ substr(sha256(var.project), 0, 6) }}"
+        location: US
+        uniform_bucket_level_access: true
+        force_destroy: true
+
+    - id: code
+      type: data.archive_file
+      params:
+        type: zip
+        output_path: compute.zip
+        source:
+          - filename: requirements.txt
+            content: |
+              functions-framework==3.*
+              google-cloud-pubsub==2.*
+          - filename: main.py
+            content: |
+              import hashlib, json, math, os
+              import functions_framework
+              from google.cloud import pubsub_v1
+
+              @functions_framework.http
+              def compute(request):
+                  body = request.get_json(silent=True) or {}
+                  numbers = [int(n) for n in body.get("numbers", [])]
+                  text = str(body.get("text", ""))
+                  secret = os.environ.get("SECRET_TEXT", "")
+                  published = pubsub_v1.PublisherClient().publish(os.environ["TOPIC"], json.dumps(body).encode()).result()
+                  answer = {
+                      "run": os.environ.get("MERIDIAN_RUN"),
+                      "count": len(numbers),
+                      "sum": sum(numbers),
+                      "product": math.prod(numbers),
+                      "min": min(numbers),
+                      "max": max(numbers),
+                      "upper": text.upper(),
+                      "sha256": hashlib.sha256(text.encode()).hexdigest(),
+                      "secretSha256": hashlib.sha256(secret.encode()).hexdigest(),
+                      "published": bool(published),
+                  }
+                  return (json.dumps(answer), 200, {"Content-Type": "application/json"})
+
+    - id: code_object
+      type: google_storage_bucket_object
+      params:
+        name: "compute-${code.output_md5}.zip"
+        bucket: ${source_bucket.name}
+        source: ${code.output_path}
+
+    - id: fn
+      type: google_cloudfunctions2_function
+      params:
+        name: "${{ var.name }}-compute"
+        location: "${{ var.region }}"
+        build_config:
+          runtime: python312
+          entry_point: compute
+          source:
+            storage_source:
+              bucket: ${source_bucket.name}
+              object: ${code_object.name}
+        service_config:
+          max_instance_count: 1
+          available_memory: 256M
+          timeout_seconds: 60
+          ingress_settings: ALLOW_ALL
+          service_account_email: ${runtime.email}
+          environment_variables:
+            MERIDIAN_RUN: "${{ meridian.run.id ?? 'test' }}"
+            TOPIC: ${topic.id}
+          secret_environment_variables:
+            - key: SECRET_TEXT
+              project_id: "${{ var.project }}"
+              secret: ${secret.secret_id}
+              version: latest
+      dependsOn:
+        - resource: secret_v1
+        - resource: secret_reader
+        - resource: topic_publisher
+
+    # Only the suite's own identity may call the function.
+    - id: invoker
+      type: google_cloud_run_v2_service_iam_member
+      params:
+        name: ${fn.service_config[0].service}
+        location: "${{ var.region }}"
+        role: roles/run.invoker
+        member: "serviceAccount:${me.email}"
+
+    - id: token
+      type: data.google_service_account_id_token
+      params:
+        target_audience: ${fn.service_config[0].uri}
+        target_service_account: ${me.email}
+      dependsOn:
+        - resource: invoker
+
+    - id: call
+      type: data.http
+      params:
+        url: ${fn.service_config[0].uri}
+        method: POST
+        request_headers:
+          Content-Type: application/json
+          Authorization: "Bearer ${token.id_token}"
+        request_body: "${{ toJson({numbers: var.numbers, text: var.text}) }}"
+        retry: {attempts: 12, min_delay_ms: 5000, max_delay_ms: 20000}
+
+  outputs:
+    - name: function_uri
+      value: ${fn.service_config[0].uri}
+    - name: call_status
+      value: ${call.status_code}
+    - name: answer
+      value: ${call.response_body}
+    - name: dataset
+      value: ${dataset.dataset_id}
+    - name: expected_secret_sha256
+      value: "${{ sha256(var.secret_text) }}"

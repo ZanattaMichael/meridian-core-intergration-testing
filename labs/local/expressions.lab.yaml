@@ -1,0 +1,9 @@
+# Meridian's expressions through Terraform on the runner itself: no cloud, no cost.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: local-expressions
+spec:
+  environments: [../../tests/local/expressions.test.yaml]
+  concurrency: 1
+  expiry: 1h

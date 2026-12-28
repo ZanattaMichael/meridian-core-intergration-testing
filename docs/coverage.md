@@ -26,6 +26,27 @@ notice.
 | salt | local (salt-call, masterless) | PostgreSQL, the probe | the probe's `check` inside the apply | provision and drift pass; destroy fails, a known failure ([#411](https://github.com/ZanattaMichael/meridian-core/issues/411)) |
 | terraform | cloud: all three free and compute tiers | the free set; + a VM each | outputs, no drift, destroy, sweep; Ansible on the VM | waits on accounts |
 
+## Services tier
+
+Cloud services beyond networks and VMs, each one called and its answer checked against what
+Meridian worked out from the same data (`tests/<cloud>/services.test.yaml`, `tier: services`).
+Every endpoint is private, or open to the job's own address only.
+
+| Cloud | Document | Deploys | Called, and checked |
+|---|---|---|---|
+| Azure | `terraform-functions` | Function App (Windows consumption) with a JavaScript function, Key Vault and a user-assigned identity, Log Analytics + Application Insights + a diagnostic setting, Logic App, Event Grid topic feeding a storage queue, Service Bus namespace and queue | the function's sum, product, extremes, upper case and SHA-256 equal Meridian's; it read the Key Vault secret through its identity (hash equal); the Logic App's own expression functions (`add`, `mul`, `concat`, `toUpper`, `length`); Event Grid took a CloudEvent |
+| Azure | `terraform-containers` | Container Apps environment (logs to Log Analytics); the probe with PostgreSQL beside it, internal; a second probe that calls it, open to the job only | the report: every case passes, including the database round trip and the call between apps |
+| Azure | `bicep-services` | Log Analytics, Application Insights, Service Bus, Event Grid, storage queue, identity | properties Azure fills in; Bicep's `toUpper`, `base64`, `length` and `uniqueString` equal Meridian's `upper`, `base64Encode`, `length` |
+| AWS | `terraform-functions` | Lambda (Python, arm64) with its role, DynamoDB, SQS fed by SNS, an SSM parameter, a log group | invoked through the Lambda API: sum, product, extremes, upper case and SHA-256 equal Meridian's; it read back the parameter Meridian wrote, round-tripped DynamoDB and published to SNS |
+| AWS | `cloudformation-functions` | Lambda written inline, a custom resource CloudFormation calls it through, DynamoDB, SQS, SSM | the custom resource's attributes (`Fn::GetAtt`) equal Meridian's sum and the hand-worked product, extremes and hash |
+| AWS | `terraform-containers` | ECS Fargate: the probe with PostgreSQL beside it | the probe's `check` as its health check; the apply waits for a healthy task |
+| Google Cloud | `terraform-functions` | Cloud Function (2nd gen, Python), Secret Manager, Pub/Sub topic and subscription, BigQuery dataset and table, log-based metric | called with an ID token: the same answers, the secret's hash, a Pub/Sub publish |
+| Google Cloud | `terraform-containers` | Cloud Run: the probe with PostgreSQL as a sidecar, images through Artifact Registry remote repositories | the report, with an ID token: every case passes |
+| local | `local/expressions` | Terraform's `terraform_data` only, on the runner | 45 values from Meridian's functions (numbers, text, lists, maps, networks, versions, paths, encodings, conditions) read back from Terraform's state against literals |
+
+Status: Azure waits on the owner registering the services' resource providers; AWS and Google
+Cloud wait on accounts. Every document compiles and passes `terraform validate` or `cfn-lint`.
+
 ## Not yet tested live
 
 | What | Why | Next |

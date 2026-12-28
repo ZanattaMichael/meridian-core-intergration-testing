@@ -1,0 +1,10 @@
+# Azure services: functions, workflows and the probe as containers. One cell
+# at a time keeps what is up at once, and billed, to the smallest.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: azure-services
+spec:
+  environments: [../../tests/azure/services.test.yaml]
+  concurrency: 1
+  expiry: 2h
