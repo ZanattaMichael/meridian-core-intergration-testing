@@ -23,7 +23,7 @@ The run then sweeps its own state, and the workflow sweeps the cloud by tag.
 | free | `labs/free/aws.lab.yaml` | AWS | terraform, opentofu, cloudformation, pulumi | VPC, private subnet, security group, S3 bucket | nightly (against `nightly`) |
 | free | `labs/free/azure.lab.yaml` | Azure | terraform, opentofu, bicep, arm, pulumi | virtual network, subnet, NSG, storage account | nightly |
 | free | `labs/free/gcp.lab.yaml` | Google Cloud | terraform, opentofu | VPC network, subnet, firewall rules, bucket | nightly |
-| compute | `labs/compute/aws.lab.yaml` | AWS | terraform + ansible, cloudformation | the free set + a `t3.micro` VM; Ansible installs the probe over EC2 Instance Connect Endpoint | Sundays (against `latest`), on demand |
+| compute | `labs/compute/aws.lab.yaml` | AWS | terraform + ansible, cloudformation | the free set + a `t3.micro` VM; Ansible installs the probe over EC2 Instance Connect Endpoint | Sundays (against `nightly` until a release reads `verify.endpoints`), on demand |
 | compute | `labs/compute/azure.lab.yaml` | Azure | terraform + ansible, bicep | the free set + a `Standard_B1s` VM; Ansible installs the probe over a public address open to the job only | Sundays, on demand |
 | compute | `labs/compute/gcp.lab.yaml` | Google Cloud | terraform + ansible | the free set + an `e2-micro` VM; Ansible installs the probe over IAP | Sundays, on demand |
 
@@ -41,9 +41,14 @@ every IaC target that compiles it.
 | destroy | the target's destroy removes everything it made |
 | sweep | nothing tagged with the run is left in the cloud |
 
-The local tier also proves the deployment *works*: the probe application checks PostgreSQL,
-its filesystem, DNS, its configuration and its upstream service, and the check Job fails the
-apply unless every required case passes ([probe](probe.md)).
+Every probe deployment also proves it *works*. The probe checks PostgreSQL, its filesystem,
+DNS, its configuration and its upstream service, and:
+
+- inside the apply, its own `check` (a Job, a health check, a last resource) fails the apply
+  unless every required case passes;
+- in verify, Meridian reads the probe's report itself (`verify.endpoints`) and checks every
+  case by name, so each case is its own line, JUnit testcase and `lab report` row
+  ([probe](probe.md#how-meridian-checks-each-case)).
 
 ## Internal only
 

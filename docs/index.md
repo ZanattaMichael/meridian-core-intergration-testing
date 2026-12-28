@@ -12,7 +12,7 @@ flowchart LR
     plan --> aws & azure & gcp
   end
   aws & azure & gcp -- OIDC --> clouds[(AWS / Azure / Google Cloud<br/>free tier, private networks)]
-  local --> probe[probe app + PostgreSQL<br/>interrogated by a Job]
+  local --> probe[probe app + PostgreSQL<br/>interrogated by Meridian]
   e2e --> report[JUnit + lab report<br/>job summary]
   sweep[sweep every 6 h] --> clouds
 ```

@@ -20,4 +20,4 @@
 | A Kubernetes Secret with `stringData` always plans as an update ([#407](https://github.com/ZanattaMichael/meridian-core/issues/407)) | the kubernetes cell's drift check fails | `known-failures.json`, for that one resource |
 | Salt destroy applies `<sls>.destroy`, which Salt reads as a directory ([#411](https://github.com/ZanattaMichael/meridian-core/issues/411)) | the salt cell's destroy fails | `known-failures.json` with `destroyMayFail` (the runner is thrown away) |
 | DSC v2 destroy of a `PSDscResources/Registry` resource fails ([#412](https://github.com/ZanattaMichael/meridian-core/issues/412)) | the dsc v2 cell's destroy fails | as above |
-| Probes (meridian-core issue 223) | Meridian cannot call an HTTP endpoint in `verify` | the check Job inside the apply; the probe's schema is ready for 223 to read |
+| `verify.endpoints` is in no release yet ([meridian-core #424](https://github.com/ZanattaMichael/meridian-core/pull/424)) | `latest` cannot read the tests | `validate`, `hosts` and the Sunday run use `nightly`; back to `latest` with 0.3.0 |

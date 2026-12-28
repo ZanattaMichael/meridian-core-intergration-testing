@@ -11,6 +11,10 @@ Usage:
   meridian-probe serve                 serve the endpoints (settings from PROBE_* variables)
   meridian-probe check --url URL [--require CASE]... [--wait SECONDS] [--junit FILE] [--out FILE] [--pass-marker FILE] [--suite NAME]
                                        fetch URL/v1/report and exit 0 only if it passes
+  meridian-probe report --url URL [--wait SECONDS]
+                                       print URL/v1/report as JSON, whatever its cases say;
+                                       exit 0 when a report came back (for Meridian's
+                                       verify.endpoints, through kubectl exec, ssh and the like)
   meridian-probe schema                print the JSON Schema of the report
   meridian-probe version               print the version
 ";
@@ -24,6 +28,13 @@ async fn main() -> ExitCode {
             Ok((a, suite)) => run_check(a, suite).await,
             Err(e) => {
                 eprintln!("meridian-probe check: {e}\n\n{USAGE}");
+                ExitCode::from(2)
+            }
+        },
+        Some("report") => match parse_report(&args[1..]) {
+            Ok((url, wait)) => run_report(&url, wait).await,
+            Err(e) => {
+                eprintln!("meridian-probe report: {e}\n\n{USAGE}");
                 ExitCode::from(2)
             }
         },
@@ -124,6 +135,44 @@ fn parse_check(args: &[String]) -> Result<(CheckArgs, String), String> {
         return Err("--url is required".into());
     }
     Ok((a, suite))
+}
+
+fn parse_report(args: &[String]) -> Result<(String, Duration), String> {
+    let mut url = String::new();
+    let mut wait = Duration::from_secs(0);
+    let mut it = args.iter();
+    while let Some(flag) = it.next() {
+        let mut value = || it.next().cloned().ok_or(format!("{flag} needs a value"));
+        match flag.as_str() {
+            "--url" => url = value()?,
+            "--wait" => {
+                let v = value()?;
+                wait = Duration::from_secs(
+                    v.trim_end_matches('s')
+                        .parse()
+                        .map_err(|_| format!("--wait {v}: seconds"))?,
+                )
+            }
+            other => return Err(format!("unknown argument {other}")),
+        }
+    }
+    if url.is_empty() {
+        return Err("--url is required".into());
+    }
+    Ok((url, wait))
+}
+
+async fn run_report(url: &str, wait: Duration) -> ExitCode {
+    match check::fetch_report(url, wait).await {
+        Ok(body) => {
+            println!("{body}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("meridian-probe report: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 async fn run_check(args: CheckArgs, suite: String) -> ExitCode {

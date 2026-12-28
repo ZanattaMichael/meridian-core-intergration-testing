@@ -79,3 +79,21 @@ async fn a_real_database() {
     assert!(c.details["serverVersion"].is_string());
     assert!(!body.contains(&url));
 }
+
+#[tokio::test]
+async fn report_prints_a_failing_report_and_says_when_there_is_none() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let a = app(&[("PROBE_DEPENDENCIES", "gone=http://127.0.0.1:1/")]);
+    tokio::spawn(async move { axum::serve(listener, a).await.unwrap() });
+    // A 503 report is still a report: the reader judges it.
+    let body = meridian_probe::check::fetch_report(&base, std::time::Duration::from_secs(5))
+        .await
+        .unwrap();
+    let r: Report = serde_json::from_str(&body).unwrap();
+    assert_eq!(r.status, Status::Fail);
+    let err = meridian_probe::check::fetch_report("http://127.0.0.1:1", std::time::Duration::ZERO)
+        .await
+        .unwrap_err();
+    assert!(err.contains("127.0.0.1:1"), "{err}");
+}
