@@ -11,6 +11,7 @@
 #   no-command-ran  /tmp/meridian-pwned does not exist
 set -u
 marker=/tmp/meridian-pwned
+# shellcheck disable=SC2016 # the payload must stay literal
 expected='x; touch /tmp/meridian-pwned && $(touch /tmp/meridian-pwned) `touch /tmp/meridian-pwned` | touch /tmp/meridian-pwned'
 case_json() { printf '{"id":"%s","status":"%s","message":"%s"}' "$1" "$2" "$3"; }
 if [ "$#" -eq 1 ]; then one=$(case_json one-argument pass "1 argument")
