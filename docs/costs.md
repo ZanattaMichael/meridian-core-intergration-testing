@@ -52,6 +52,6 @@ a month: inside every free allowance, and cents after it.
 | One region; free-tier instance types; no Elastic IPs or NAT; roles only inside a boundary | AWS role policy |
 | One resource group | Azure: Contributor on `meridian-e2e` only |
 | One project, listed APIs, listed roles | Google Cloud |
-| Cells one at a time | each lab's `concurrency: 1` |
+| Cells one at a time | each lab's `concurrency: 1`, except Azure services (`3`: run one after another, its cells outlast the job's Azure sign-in) |
 | Compute weekly, not nightly | `e2e.yml` schedule |
 | Approvals | add required reviewers to the `cloud-e2e` environment to approve each run |
