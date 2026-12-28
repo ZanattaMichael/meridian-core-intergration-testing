@@ -24,7 +24,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        meridian: [latest, nightly]
+        # The tests read verify.endpoints, which no release has yet: back to
+        # [latest, nightly] once one does (meridian-core 0.3.0).
+        meridian: [nightly]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -114,6 +116,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-meridian
+        with:
+          meridian: nightly # verify.endpoints; latest once a release has it
       - run: docker build -f probe/Dockerfile -t meridian-probe:e2e .
       - run: |
           kind create cluster --name meridian-e2e --wait 120s
@@ -140,6 +144,8 @@ jobs:
 
   hosts:
     uses: ./.github/workflows/hosts.yml
+    with:
+      meridian: nightly # verify.endpoints; latest once a release has it
 
   repository:
     runs-on: ubuntu-latest

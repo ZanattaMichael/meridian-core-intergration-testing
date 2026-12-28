@@ -9,10 +9,12 @@
 2. Add it to `tests/<cloud>/<tier>.test.yaml`: under the compile case's `expect`, and as a
    lifecycle case with `select: target=<target>`, `verify: {drift: none}` and `assert`s on its
    outputs.
-3. Nothing public: no `address`, no `public: true`, no `LoadBalancer`.
-4. If the cloud's sweep cannot delete a new resource type, extend `scripts/sweep*.sh`.
-5. `meridian fmt environments && meridian lint environments && meridian test tests/*/*.test.yaml --case compile`.
-6. Update [design](design.md) and [costs](costs.md).
+3. If it deploys the probe, add `verify.endpoints` to the lifecycle case, so Meridian reads
+   every case ([probe](probe.md#how-meridian-checks-each-case)).
+4. Nothing public: no `address`, no `public: true`, no `LoadBalancer`.
+5. If the cloud's sweep cannot delete a new resource type, extend `scripts/sweep*.sh`.
+6. `meridian fmt environments && meridian lint environments && meridian test tests/*/*.test.yaml --case compile`.
+7. Update [design](design.md) and [costs](costs.md).
 
 ## A probe case
 

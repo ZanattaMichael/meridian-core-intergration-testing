@@ -14,7 +14,18 @@ spec:
     - name: "local: chef host"
       run: lifecycle
       phases:
-        verify: {drift: none}
+        verify:
+          drift: none
+          # Meridian reads the probe's report on the runner and checks
+          # every case itself; each is a result of its own.
+          endpoints:
+            - name: probe
+              url: http://127.0.0.1:8080/v1/report
+              require: [process, config, filesystem, dns, database]
+              wait: 1m
       timeout: 20m
       expect:
         host_chef: {outcome: applied}
+      assert:
+        - endpoints.probe.service.name == 'probe-chef'
+        - endpoints.probe.service.platform == 'vm'

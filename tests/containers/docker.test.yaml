@@ -13,8 +13,24 @@ spec:
 
     - name: "local: docker probe"
       run: lifecycle
+      set:
+        hostile: 'x; touch /tmp/meridian-pwned && $(touch /tmp/meridian-pwned) `touch /tmp/meridian-pwned` | touch /tmp/meridian-pwned'
       phases:
-        verify: {drift: none}
+        verify:
+          drift: none
+          # The api publishes 8080 on the runner's loopback only.
+          endpoints:
+            - name: probe-api
+              url: "${{ stages['containers-docker'].outputs.api_url }}/v1/report"
+              require: [process, config, filesystem, dns, database]
+              wait: 1m
+            # A hostile value: Meridian must hand it over as one argument,
+            # unexpanded, and no shell may run it (scripts/injection-report.sh).
+            - name: injection
+              command: [../../scripts/injection-report.sh, "${{ data.hostile }}"]
+              require: [one-argument, payload-intact, no-command-ran]
       timeout: 15m
       expect:
         containers-docker: {outcome: applied}
+      assert:
+        - endpoints['probe-api'].service.platform == 'docker'

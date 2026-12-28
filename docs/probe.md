@@ -84,6 +84,42 @@ ok
 It exits `0` only when the report passes and every `--require`d case passed; `--wait` keeps asking
 until then. `--junit` writes one testcase per case.
 
+`meridian-probe report --url URL [--wait SECONDS]` prints the report JSON whatever its cases say,
+and exits `0` when a report came back: for a reader that judges it itself.
+
+## How Meridian checks each case
+
+Each lifecycle case that deploys the probe reads its report in verify
+([`verify.endpoints`](https://github.com/ZanattaMichael/meridian-core/blob/main/docs/reference/testing.md#endpoints))
+and checks every case by name. A failed `database` case fails verify as
+`endpoint probe-api: case database failed: ...`, and is its own JUnit testcase
+(`<case>: verify: probe-api/database`) and `lab report` row. Assertions read the report, such as
+`endpoints['probe-api'].service.platform == 'kubernetes'`.
+
+Nothing is public, so Meridian asks from where the probe can be reached:
+
+| Deployment | Endpoint | Required cases |
+|---|---|---|
+| hosts (ansible, chef, salt, puppet, openvox) | `url: http://127.0.0.1:8080/v1/report` on the runner | process, config, filesystem, dns, database |
+| docker | `url:` the `api_url` output (`127.0.0.1` port published by Compose) | process, config, filesystem, dns, database |
+| podman | `sudo podman exec probe-api /meridian-probe report` | process, config, filesystem, dns, database |
+| kubernetes | `kubectl exec deploy/probe-api` and `deploy/probe-web`, `-- /meridian-probe report` | api: process, config, filesystem, dns, database; web: process, dependencies |
+| helm | `kubectl exec deploy/probe-api -- /meridian-probe report` | process, config, filesystem, dns, database |
+| cloud VMs (terraform + ansible) | `scripts/vm-report.sh HOST USER`: SSH with the run's key, through `ssh-proxy.sh` on AWS and Google Cloud | process, config, filesystem, dns |
+
+The Docker, Kubernetes and Ansible host cases also read an `injection` endpoint:
+`scripts/injection-report.sh` given `data.hostile`, a value in which `;`, `&&`, `$(...)`, backticks
+and `|` would each run `touch /tmp/meridian-pwned` if a shell read it. Its cases `one-argument`,
+`payload-intact` and `no-command-ran` are required beside every probe case, so the lab fails if
+Meridian ever passes a placed value through a shell. `payload-intact` is the one that cannot be
+raced: a shell would split or expand the value before the script starts.
+
+Packer and cloud-init are not lifecycle cases (they cannot destroy), so only their in-build and
+first-boot `check` proves them.
+
+The check inside the apply stays: it orders the deployment (the web probe after the api) and
+fails fast.
+
 ## On Kubernetes
 
 `environments/kubernetes/probe.yaml` deploys PostgreSQL, `probe-api` (2 replicas, uses the
