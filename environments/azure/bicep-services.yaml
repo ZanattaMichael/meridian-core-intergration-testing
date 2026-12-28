@@ -1,0 +1,139 @@
+# Azure services through bicep: Log Analytics (daily cap), Application
+# Insights on it, a Service Bus namespace (Basic) and queue, an Event Grid
+# topic open to the job's address only, a storage queue, a user-assigned
+# identity. Outputs read properties Azure fills in and call Bicep's own
+# functions (toUpper, base64, length, uniqueString); the test compares them
+# with what Meridian's functions worked out from the same values.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: azure-bicep-services
+  labels:
+    cloud: azure
+    target: bicep
+    tier: services
+    cell: bicep-services
+spec:
+  target: bicep
+  variables:
+    name: "${{ lower(format('mer-%s', meridian.run.id ?? 'test')) }}"
+    short: "${{ substr(lower(replace(meridian.run.id ?? 'test', '-', '')), 0, 18) }}"
+    runner: "${{ env('E2E_RUNNER_IP', '192.0.2.1') }}"
+    tags:
+      meridian-lab-run: "${{ meridian.run.id ?? 'test' }}"
+      meridian-lab-expires: "${{ toString(meridian.lab.expires ?? 0) }}"
+      suite: meridian-e2e
+  resources:
+    - id: target
+      type: deployment
+      params:
+        resourceGroup: "${{ env('E2E_AZURE_RESOURCE_GROUP', 'meridian-e2e') }}"
+
+    - id: identity
+      type: Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31
+      params:
+        name: "${{ var.name }}-id"
+        location: ${resourceGroup().location}
+        tags: "${{ var.tags }}"
+
+    - id: logs
+      type: Microsoft.OperationalInsights/workspaces@2023-09-01
+      params:
+        name: "${{ var.name }}-logs"
+        location: ${resourceGroup().location}
+        tags: "${{ var.tags }}"
+        properties:
+          sku: {name: PerGB2018}
+          retentionInDays: 30
+          workspaceCapping: {dailyQuotaGb: 1}
+
+    - id: insights
+      type: Microsoft.Insights/components@2020-02-02
+      params:
+        name: "${{ var.name }}-ai"
+        location: ${resourceGroup().location}
+        kind: web
+        tags: "${{ var.tags }}"
+        properties:
+          Application_Type: web
+          WorkspaceResourceId: ${logs.id}
+
+    - id: bus
+      type: Microsoft.ServiceBus/namespaces@2021-11-01
+      params:
+        name: "${{ var.name }}-bus"
+        location: ${resourceGroup().location}
+        sku: {name: Basic, tier: Basic}
+        tags: "${{ var.tags }}"
+
+    - id: bus_queue
+      type: Microsoft.ServiceBus/namespaces/queues@2021-11-01
+      params:
+        parent: ${bus}
+        name: work
+        properties:
+          maxDeliveryCount: 5
+
+    - id: topic
+      type: Microsoft.EventGrid/topics@2022-06-15
+      params:
+        name: "${{ var.name }}-topic"
+        location: ${resourceGroup().location}
+        tags: "${{ var.tags }}"
+        properties:
+          inputSchema: CloudEventSchemaV1_0
+          publicNetworkAccess: Enabled
+          inboundIpRules:
+            - {ipMask: "${{ var.runner }}", action: Allow}
+
+    - id: store
+      type: Microsoft.Storage/storageAccounts@2023-05-01
+      params:
+        name: "mer${{ var.short }}bq"
+        location: ${resourceGroup().location}
+        kind: StorageV2
+        sku: {name: Standard_LRS}
+        tags: "${{ var.tags }}"
+        properties:
+          minimumTlsVersion: TLS1_2
+          allowBlobPublicAccess: false
+
+    - id: queues
+      type: Microsoft.Storage/storageAccounts/queueServices@2023-05-01
+      params:
+        parent: ${store}
+        name: default
+
+    - id: events_queue
+      type: Microsoft.Storage/storageAccounts/queueServices/queues@2023-05-01
+      params:
+        parent: ${queues}
+        name: events
+
+  outputs:
+    - name: workspace_customer_id
+      value: ${logs.properties.customerId}
+    - name: insights_app_id
+      value: ${insights.properties.AppId}
+    - name: identity_principal
+      value: ${identity.properties.principalId}
+    - name: topic_endpoint
+      value: ${topic.properties.endpoint}
+    - name: bus_endpoint
+      value: ${bus.properties.serviceBusEndpoint}
+    # Bicep's functions, run by Azure at deployment.
+    - name: bicep_upper
+      value: ${toUpper(logs.name)}
+    - name: bicep_base64
+      value: ${base64(bus.name)}
+    - name: bicep_length
+      value: ${string(length(topic.name))}
+    - name: bicep_unique
+      value: ${uniqueString(resourceGroup().id, logs.name)}
+    # The same, worked out by Meridian before the tool ran.
+    - name: meridian_upper
+      value: "${{ upper(var.name + '-logs') }}"
+    - name: meridian_base64
+      value: "${{ base64Encode(var.name + '-bus') }}"
+    - name: meridian_length
+      value: "${{ toString(length(var.name + '-topic')) }}"

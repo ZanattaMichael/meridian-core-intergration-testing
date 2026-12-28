@@ -1,0 +1,60 @@
+# Google Cloud services: a Cloud Function called with an ID token, and the
+# probe as Cloud Run containers. Each case provisions, checks the answers
+# against what Meridian worked out from the same data, plans again (no
+# change), destroys.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: gcp-services
+spec:
+  documents:
+    - ../../environments/gcp/terraform-functions.yaml
+    - ../../environments/gcp/terraform-containers.yaml
+  set:
+    numbers: [2, 3, 5, 7, 11, 13]
+    text: meridian e2e
+  cases:
+    # Offline: no cloud, no tool. Runs on every pull request.
+    - name: "compile: every gcp services document"
+      expect:
+        gcp-terraform-functions:
+          outcome: compiled
+          files:
+            main.tf.json:
+              contains: ['"request_body": "{\"numbers\":[2,3,5,7,11,13],\"text\":\"meridian e2e\"}"', '"dataset_id": "mer_test"']
+        gcp-terraform-containers: {outcome: compiled}
+
+    - name: "services: cloud function"
+      run: lifecycle
+      select: cell=functions
+      phases:
+        verify: {drift: none}
+      timeout: 40m
+      expect:
+        gcp-terraform-functions: {outcome: applied}
+      assert:
+        - stages['gcp-terraform-functions'].outputs.call_status == '200'
+        - fromJson(stages['gcp-terraform-functions'].outputs.answer).sum == sum(data.numbers)
+        - fromJson(stages['gcp-terraform-functions'].outputs.answer).product == 30030
+        - fromJson(stages['gcp-terraform-functions'].outputs.answer).min == min(data.numbers)
+        - fromJson(stages['gcp-terraform-functions'].outputs.answer).max == max(data.numbers)
+        - fromJson(stages['gcp-terraform-functions'].outputs.answer).upper == upper(data.text)
+        - fromJson(stages['gcp-terraform-functions'].outputs.answer).sha256 == sha256(data.text)
+        - fromJson(stages['gcp-terraform-functions'].outputs.answer).secretSha256 == stages['gcp-terraform-functions'].outputs.expected_secret_sha256
+        - fromJson(stages['gcp-terraform-functions'].outputs.answer).published
+
+    - name: "services: containers"
+      run: lifecycle
+      select: cell=containers
+      phases:
+        verify: {drift: none}
+      timeout: 40m
+      expect:
+        gcp-terraform-containers: {outcome: applied}
+      assert:
+        - stages['gcp-terraform-containers'].outputs.report_status == '200'
+        - fromJson(stages['gcp-terraform-containers'].outputs.report).status == 'pass'
+        - fromJson(stages['gcp-terraform-containers'].outputs.report).summary.fail == 0
+        - fromJson(stages['gcp-terraform-containers'].outputs.report).service.platform == 'gcp-cloud-run'
+        - expr: length(where(fromJson(stages['gcp-terraform-containers'].outputs.report).cases, 'status', 'pass')) >= 2
+          message: the database case and the health case must pass

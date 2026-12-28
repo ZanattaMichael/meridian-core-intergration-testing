@@ -1,0 +1,97 @@
+# Meridian's expressions and functions, worked out before the tool runs and
+# carried through a real Terraform apply on the runner (no cloud, no cost).
+# Every answer is checked against a literal worked out by hand.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: local-expressions
+spec:
+  documents: ../../environments/local/expressions.yaml
+  set:
+    servers:
+      - {name: web2, role: web, ports: [80, 443]}
+      - {name: web1, role: web, ports: [80, 443]}
+      - {name: db1, role: db, ports: [5432]}
+      - {name: cache1, role: cache, ports: [6379, 80]}
+  cases:
+    - name: "compile: expressions"
+      expect:
+        local-expressions:
+          outcome: compiled
+          files:
+            main.tf.json:
+              contains:
+                - '"total": 108'
+                - '"rounded": 15.43'
+                - '"subnets": "10.70.0.0/24,10.70.1.0/24,10.70.2.0/24"'
+                - '"count_by_role": "[[\"cache\",1],[\"db\",1],[\"web\",2]]"'
+                - '"input": "total=${terraform_data.numbers.output.total} size=small"'
+
+    - name: "compile: data changes the answers"
+      set: {numbers: [1, 2, 3], env: prod, base: 192.168.0.0/16}
+      expect:
+        local-expressions:
+          outcome: compiled
+          files:
+            main.tf.json:
+              contains:
+                - '"total": 6'
+                - '"many": false'
+                - '"size": "large"'
+                - '"gateway": "192.168.0.1"'
+              notContains: ['"big": "15']
+
+    - name: "local: expressions through terraform"
+      run: lifecycle
+      phases:
+        verify: {drift: none}
+      timeout: 10m
+      expect:
+        local-expressions: {outcome: applied}
+      assert:
+        - toString(stages['local-expressions'].outputs.total) == '108'
+        - toString(stages['local-expressions'].outputs.mean) == '18'
+        - toString(stages['local-expressions'].outputs.rounded) == '15.43'
+        - toString(stages['local-expressions'].outputs.smallest) == '4'
+        - toString(stages['local-expressions'].outputs.largest) == '42'
+        - stages['local-expressions'].outputs.big == '15,16,23,42'
+        - stages['local-expressions'].outputs.doubled == '8,16,30,32,46,84'
+        - stages['local-expressions'].outputs.descending == '42,23,16,15,8,4'
+        - stages['local-expressions'].outputs.middle == '8,15,16,23'
+        - fromJson(stages['local-expressions'].outputs.pairs) == [[4, 'a'], [8, 'b'], [15, 'c']]
+        - toString(stages['local-expressions'].outputs.remainder) == '8'
+        - toString(stages['local-expressions'].outputs.many) == 'true'
+        - stages['local-expressions'].outputs.name == 'meridian core-6'
+        - stages['local-expressions'].outputs.title == 'Hello Meridian World'
+        - stages['local-expressions'].outputs.slug == 'meridian-core-0-2-'
+        - stages['local-expressions'].outputs.words == 'c|b|a'
+        - stages['local-expressions'].outputs.trimmed == 'e2e-run'
+        - stages['local-expressions'].outputs.part == 'cde'
+        - stages['local-expressions'].outputs.quoted == quote('say "hi"')
+        - length(stages['local-expressions'].outputs.quoted) == 12
+        - stages['local-expressions'].outputs.size == 'small'
+        - stages['local-expressions'].outputs.url == 'a%20b%26c%3Dd'
+        - stages['local-expressions'].outputs.sha == 'b6c4ac412ac8822355239dd717c11ca5b07373e4db550d0423c1b6aeceef8493'
+        - stages['local-expressions'].outputs.b64 == 'bWVyaWRpYW4gZTJl'
+        - stages['local-expressions'].outputs.roundtrip == 'round trip'
+        - "fromJson(stages['local-expressions'].outputs.json) == {a: true, b: [1, 2]}"
+        - stages['local-expressions'].outputs.found == '2026'
+        - stages['local-expressions'].outputs.subnets == '10.70.0.0/24,10.70.1.0/24,10.70.2.0/24'
+        - stages['local-expressions'].outputs.gateway == '10.70.0.1'
+        - stages['local-expressions'].outputs.last_host == '10.70.0.254'
+        - stages['local-expressions'].outputs.netmask == '255.255.240.0'
+        - toString(stages['local-expressions'].outputs.inside) == 'true'
+        - toString(stages['local-expressions'].outputs.version_ok) == 'true'
+        - toString(stages['local-expressions'].outputs.version_order) == '1'
+        - stages['local-expressions'].outputs.path == '/etc/meridian/conf.d/web.conf'
+        - stages['local-expressions'].outputs.web == 'web1,web2'
+        - stages['local-expressions'].outputs.roles == 'cache,db,web'
+        - fromJson(stages['local-expressions'].outputs.count_by_role) == [['cache', 1], ['db', 1], ['web', 2]]
+        - stages['local-expressions'].outputs.ports == '80,443,5432,6379'
+        - "fromJson(stages['local-expressions'].outputs.settings).db == {host: 'b', port: 5432}"
+        - "fromJson(stages['local-expressions'].outputs.picked) == {a: 1, c: 3}"
+        - toString(stages['local-expressions'].outputs.any_db) == 'true'
+        - toString(stages['local-expressions'].outputs.all_named) == 'true'
+        - stages['local-expressions'].outputs.fallback == 'none'
+        - expr: stages['local-expressions'].outputs.chained == 'total=108 size=small'
+          message: Terraform must resolve the reference Meridian left beside its own value

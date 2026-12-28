@@ -35,10 +35,39 @@ jobs:
           meridian: ${{ matrix.meridian }}
       - name: Format
         run: meridian fmt --check environments
+      # The services documents call endpoints through Terraform's data.http,
+      # which meridian-core takes from #423 on. A Meridian without it skips them.
+      - name: Does this Meridian take data.http?
+        id: http
+        run: |
+          printf '%s\n' 'apiVersion: meridian/v1' 'kind: Infrastructure' 'metadata: {name: probe-http}' \
+            'spec:' '  target: terraform' '  resources:' '    - {id: c, type: data.http, params: {url: "https://example.com/"}}' > "$RUNNER_TEMP/http.yaml"
+          if meridian compile "$RUNNER_TEMP/http.yaml" --out "$RUNNER_TEMP/http-out" >/dev/null 2>&1; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$(meridian --version) refuses data.http (meridian-core#423): the services documents are skipped"
+          fi
       - name: Lint
-        run: meridian lint environments
+        env:
+          HTTP: ${{ steps.http.outputs.ok }}
+        run: |
+          if [ "$HTTP" = true ]; then
+            meridian lint environments
+          else
+            mapfile -t docs < <(grep -rL 'type: data.http' environments --include='*.yaml')
+            meridian lint "${docs[@]}"
+          fi
       - name: Compile every environment, offline
-        run: meridian test tests/*/*.test.yaml --case compile --junit compile.xml
+        env:
+          HTTP: ${{ steps.http.outputs.ok }}
+        run: |
+          tests=()
+          for t in tests/*/*.test.yaml; do
+            [ "$HTTP" != true ] && [[ "$t" == */services.test.yaml ]] && continue
+            tests+=("$t")
+          done
+          meridian test "${tests[@]}" --case compile --junit compile.xml
       - name: Every lab parses
         run: for lab in labs/*/*.lab.yaml; do meridian lab list "$lab"; done
       - if: always()

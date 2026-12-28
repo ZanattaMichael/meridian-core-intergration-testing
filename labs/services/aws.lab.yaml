@@ -1,0 +1,10 @@
+# AWS services: Lambda, a CloudFormation custom resource and the probe on Fargate. One cell
+# at a time keeps what is up at once, and billed, to the smallest.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: aws-services
+spec:
+  environments: [../../tests/aws/services.test.yaml]
+  concurrency: 1
+  expiry: 2h

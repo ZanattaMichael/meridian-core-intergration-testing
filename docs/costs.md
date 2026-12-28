@@ -18,6 +18,11 @@ each cloud's page before relying on them.
 | Google Cloud | `e2-micro` VM | one a month, always free, in `us-west1`, `us-central1` or `us-east1` only | [Compute free tier](https://cloud.google.com/free/docs/compute-getting-started) |
 | AWS | EC2 Instance Connect Endpoint (SSH to a private VM) | free | [EIC Endpoint](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-with-ec2-instance-connect-endpoint.html) |
 | Google Cloud | IAP TCP forwarding (SSH to a private VM) | free | [IAP TCP forwarding](https://cloud.google.com/iap/docs/using-tcp-forwarding) |
+| Azure | Functions (consumption), Logic Apps (consumption), Event Grid (Basic), Container Apps | monthly grants: 1M executions, 4,000 actions, 100,000 operations, 180,000 vCPU-seconds | [Azure free services](https://azure.microsoft.com/pricing/free-services) |
+| Azure | Log Analytics, Application Insights | first 5 GB a month; each workspace capped at 0.1 GB a day | |
+| Azure | Key Vault, Service Bus (Basic) | per operation: a run makes a few dozen, well under a cent | |
+| AWS | Lambda, DynamoDB (on demand), SQS, SNS, SSM Standard parameters, CloudWatch Logs | always free allowances | [AWS Free Tier](https://aws.amazon.com/free/) |
+| Google Cloud | Cloud Functions, Cloud Run, Pub/Sub, Secret Manager (6 versions), BigQuery (10 GB), Artifact Registry (0.5 GB), Cloud Build (2,500 minutes a month) | always free allowances | [Free features](https://cloud.google.com/free/docs/free-cloud-features) |
 | GitHub | Actions minutes, including the Windows runner for DSC and QEMU for cloud-init | free for a public repository | |
 
 ## What can cost
@@ -33,6 +38,8 @@ each cloud's page before relying on them.
 | Azure Standard public IP (about $0.004/hour) | SSH to the Azure compute VM (owner's choice over Bastion Standard at about $0.29/hour) | made and destroyed per run: well under a cent a week |
 | AWS `t3.micro` Windows (about $0.021/hour once credits or free hours run out) + 30 GB gp3 | DSC on a Windows VM, weekly | free-tier eligible; up for about 20 to 30 minutes a run (Windows boots slowly on 1 GB), so about $0.01 a week after the free tier |
 | A Windows VM on Google Cloud (licence $0.046/vCPU-hour) | not used | AWS is free-tier eligible |
+| AWS Fargate task (0.5 vCPU, 1 GB) + its public IPv4 | the services tier's probe containers pull from the internet | up for about 5 minutes a run: under a cent |
+| Artifact Registry storage over 0.5 GB | the probe and PostgreSQL images, cached per run | about 100 MB, deleted with the repository |
 
 A compute run keeps each VM up for about 5 to 10 minutes. Five VM cells weekly is under 4 VM-hours
 a month: inside every free allowance, and cents after it.
@@ -42,7 +49,7 @@ a month: inside every free allowance, and cents after it.
 | Guard | Where |
 |---|---|
 | Budget with alerts at 50%, 80%, 100% forecast | AWS (`cloud/aws/bootstrap.yaml`), Azure (`cloud/azure/bootstrap.sh`), Google Cloud (console, see [cloud setup](cloud-setup.md#google-cloud)) |
-| One region; free-tier instance types; no public addresses | AWS role policy |
+| One region; free-tier instance types; no Elastic IPs or NAT; roles only inside a boundary | AWS role policy |
 | One resource group | Azure: Contributor on `meridian-e2e` only |
 | One project, listed APIs, listed roles | Google Cloud |
 | Cells one at a time | each lab's `concurrency: 1` |

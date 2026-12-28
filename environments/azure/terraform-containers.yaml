@@ -1,0 +1,168 @@
+# The probe application as containers on Azure Container Apps (consumption,
+# inside the free monthly grant), through terraform:
+#
+# - an environment that logs to Log Analytics (daily cap);
+# - `api`: the probe with PostgreSQL beside it in the same replica, reached
+#   on localhost, ingress internal to the environment only;
+# - `web`: a second probe whose dependency case calls `api` inside the
+#   environment, ingress open to the job's own address only (E2E_RUNNER_CIDR).
+#
+# Terraform's http data source reads web's report from the job (retrying
+# through cold starts); the test checks every case passed, including web's
+# call to api and api's database round trip.
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: azure-terraform-containers
+  labels:
+    cloud: azure
+    target: terraform
+    tier: services
+    cell: containers
+spec:
+  target: terraform
+  variables:
+    rg: "${{ env('E2E_AZURE_RESOURCE_GROUP', 'meridian-e2e') }}"
+    location: "${{ env('E2E_AZURE_LOCATION', 'eastus') }}"
+    runner: "${{ env('E2E_RUNNER_CIDR', '192.0.2.1/32') }}"
+    image: "${{ env('E2E_PROBE_IMAGE_REMOTE', 'ghcr.io/zanattamichael/meridian-probe:latest') }}"
+    # Container App names: lower case, at most 32 characters.
+    prefix: "${{ substr(lower(format('mer-%s', meridian.run.id ?? 'test')), 0, 24) }}"
+    tags:
+      meridian-lab-run: "${{ meridian.run.id ?? 'test' }}"
+      meridian-lab-expires: "${{ toString(meridian.lab.expires ?? 0) }}"
+      suite: meridian-e2e
+  resources:
+    - id: azurerm
+      type: provider
+      params:
+        source: hashicorp/azurerm
+        version: "~> 4.0"
+        features: {}
+        resource_provider_registrations: none
+        storage_use_azuread: true
+
+    - id: http
+      type: provider
+      params:
+        source: hashicorp/http
+        version: "~> 3.4"
+
+    - id: random
+      type: provider
+      params:
+        source: hashicorp/random
+        version: "~> 3.6"
+
+    - id: db_password
+      type: random_password
+      params:
+        length: 32
+        special: false
+
+    - id: logs
+      type: azurerm_log_analytics_workspace
+      params:
+        name: "${{ var.prefix }}-logs"
+        resource_group_name: "${{ var.rg }}"
+        location: "${{ var.location }}"
+        sku: PerGB2018
+        retention_in_days: 30
+        daily_quota_gb: 0.1
+        tags: "${{ var.tags }}"
+
+    - id: env
+      type: azurerm_container_app_environment
+      params:
+        name: "${{ var.prefix }}-env"
+        resource_group_name: "${{ var.rg }}"
+        location: "${{ var.location }}"
+        log_analytics_workspace_id: ${logs.id}
+        tags: "${{ var.tags }}"
+
+    - id: api
+      type: azurerm_container_app
+      params:
+        name: "${{ var.prefix }}-api"
+        resource_group_name: "${{ var.rg }}"
+        container_app_environment_id: ${env.id}
+        revision_mode: Single
+        secret:
+          - {name: db-password, value: "${db_password.result}"}
+          - {name: db-url, value: "host=localhost user=probe dbname=probe password=${db_password.result}"}
+        ingress:
+          external_enabled: false
+          target_port: 8080
+          transport: http
+          traffic_weight:
+            - {latest_revision: true, percentage: 100}
+        template:
+          min_replicas: 1
+          max_replicas: 1
+          container:
+            - name: postgres
+              image: postgres:17-alpine
+              cpu: 0.25
+              memory: 0.5Gi
+              env:
+                - {name: POSTGRES_USER, value: probe}
+                - {name: POSTGRES_DB, value: probe}
+                - {name: POSTGRES_PASSWORD, secret_name: db-password}
+            - name: probe
+              image: "${{ var.image }}"
+              cpu: 0.25
+              memory: 0.5Gi
+              env:
+                - {name: PROBE_SERVICE_NAME, value: probe-api}
+                - {name: PROBE_PLATFORM, value: azure-container-apps}
+                - {name: PROBE_DATA_DIR, value: /tmp}
+                - {name: TIER, value: api}
+                - {name: PROBE_EXPECT_ENV_TIER, value: api}
+                - {name: PROBE_DATABASE_URL, secret_name: db-url}
+              readiness_probe:
+                - {transport: HTTP, port: 8080, path: /readyz, interval_seconds: 5}
+        tags: "${{ var.tags }}"
+
+    - id: web
+      type: azurerm_container_app
+      params:
+        name: "${{ var.prefix }}-web"
+        resource_group_name: "${{ var.rg }}"
+        container_app_environment_id: ${env.id}
+        revision_mode: Single
+        ingress:
+          external_enabled: true
+          target_port: 8080
+          transport: http
+          traffic_weight:
+            - {latest_revision: true, percentage: 100}
+          ip_security_restriction:
+            - {name: e2e-runner, action: Allow, ip_address_range: "${{ var.runner }}"}
+        template:
+          min_replicas: 1
+          max_replicas: 1
+          container:
+            - name: probe
+              image: "${{ var.image }}"
+              cpu: 0.25
+              memory: 0.5Gi
+              env:
+                - {name: PROBE_SERVICE_NAME, value: probe-web}
+                - {name: PROBE_PLATFORM, value: azure-container-apps}
+                - {name: PROBE_DEPENDENCIES, value: "api=http://${api.name}/v1/report"}
+                - {name: PROBE_DNS_NAMES, value: "${api.name}"}
+        tags: "${{ var.tags }}"
+
+    - id: report
+      type: data.http
+      params:
+        url: "https://${web.ingress[0].fqdn}/v1/report"
+        retry: {attempts: 20, min_delay_ms: 10000, max_delay_ms: 30000}
+
+  outputs:
+    - name: web_fqdn
+      value: ${web.ingress[0].fqdn}
+    - name: report_status
+      value: ${report.status_code}
+    - name: report
+      value: ${report.response_body}

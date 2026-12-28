@@ -19,13 +19,15 @@ list() {
     -o json
 }
 
-# Lower numbers go first: machines, then what attaches to them, the network last.
+# Lower numbers go first: machines and apps, then what they sit on, the network
+# and the log workspace last.
 rank() {
   case "$1" in
-    Microsoft.Compute/virtualMachines) echo 1 ;;
+    Microsoft.Compute/virtualMachines | Microsoft.Web/sites | Microsoft.App/containerApps) echo 1 ;;
     Microsoft.Network/networkInterfaces | Microsoft.Compute/disks) echo 2 ;;
     Microsoft.Network/publicIPAddresses | Microsoft.Network/networkSecurityGroups) echo 4 ;;
-    Microsoft.Network/virtualNetworks) echo 5 ;;
+    Microsoft.Web/serverFarms | Microsoft.App/managedEnvironments | Microsoft.Insights/components) echo 4 ;;
+    Microsoft.Network/virtualNetworks | Microsoft.OperationalInsights/workspaces) echo 5 ;;
     *) echo 3 ;;
   esac
 }

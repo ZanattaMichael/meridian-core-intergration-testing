@@ -82,9 +82,12 @@ Resources:
                 Condition:
                   StringNotEquals:
                     ec2:InstanceType: [t3.micro, t2.micro]
+              # Elastic IPs and NAT gateways bill by the hour. An internet
+              # gateway is free: the services tier's Fargate task needs one to
+              # pull its images, and its firewall lets nothing in.
               - Sid: NoPublicAddresses
                 Effect: Deny
-                Action: [ec2:AllocateAddress, ec2:AssociateAddress, ec2:CreateInternetGateway, ec2:CreateNatGateway]
+                Action: [ec2:AllocateAddress, ec2:AssociateAddress, ec2:CreateNatGateway]
                 Resource: "*"
               - Sid: Network
                 Effect: Allow
@@ -109,6 +112,12 @@ Resources:
                   - ec2:DisassociateRouteTable
                   - ec2:CreateTags
                   - ec2:DeleteTags
+                  - ec2:CreateInternetGateway
+                  - ec2:DeleteInternetGateway
+                  - ec2:AttachInternetGateway
+                  - ec2:DetachInternetGateway
+                  - ec2:CreateRoute
+                  - ec2:DeleteRoute
                 Resource: "*"
               - Sid: Compute
                 Effect: Allow
@@ -179,6 +188,82 @@ Resources:
                   - tag:GetResources
                   - account:ListRegions
                 Resource: "*"
+              # The services tier: Lambda, DynamoDB, SQS, SNS, SSM parameters,
+              # CloudWatch Logs and ECS, on names that start mer-e2e- only.
+              - Sid: Services
+                Effect: Allow
+                Action: [lambda:*, dynamodb:*, sqs:*, sns:*]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:mer-e2e-*
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/mer-e2e-*
+                  - !Sub arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:mer-e2e-*
+                  - !Sub arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:mer-e2e-*
+              - Sid: Parameters
+                Effect: Allow
+                Action: [ssm:PutParameter, ssm:DeleteParameter, ssm:GetParameter, ssm:GetParameters, ssm:AddTagsToResource, ssm:RemoveTagsFromResource, ssm:ListTagsForResource]
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/mer-e2e-*
+              - Sid: Logs
+                Effect: Allow
+                Action: logs:*
+                Resource:
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/mer-e2e-*
+                  - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/ecs/mer-e2e-*
+              - Sid: ServiceReads
+                Effect: Allow
+                Action: [ssm:DescribeParameters, logs:DescribeLogGroups, lambda:GetAccountSettings, lambda:ListFunctions, sqs:ListQueues, sns:ListTopics, dynamodb:ListTables]
+                Resource: "*"
+              - Sid: Containers
+                Effect: Allow
+                Action: ecs:*
+                Resource: "*"
+              - Sid: ContainersServiceRole
+                Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    iam:AWSServiceName: ecs.amazonaws.com
+              # Roles for the functions and tasks the suite makes. A role it
+              # makes must carry the boundary below, so it can never be given
+              # more than the boundary allows.
+              - Sid: ServiceRoles
+                Effect: Allow
+                Action: [iam:CreateRole, iam:PutRolePolicy]
+                Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/mer-e2e-*
+                Condition:
+                  StringEquals:
+                    iam:PermissionsBoundary: !Ref ServiceBoundary
+              - Sid: ServiceRolesManage
+                Effect: Allow
+                Action: [iam:GetRole, iam:DeleteRole, iam:GetRolePolicy, iam:DeleteRolePolicy, iam:ListRolePolicies, iam:ListAttachedRolePolicies, iam:ListInstanceProfilesForRole, iam:TagRole, iam:UntagRole, iam:UpdateAssumeRolePolicy]
+                Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/mer-e2e-*
+              - Sid: ServiceRolesPass
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/mer-e2e-*
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: [lambda.amazonaws.com, ecs-tasks.amazonaws.com]
+
+  # The most a role the suite makes may ever do: what its functions and tasks
+  # need, on the suite's own names.
+  ServiceBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: meridian-e2e-boundary
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+            Resource: "*"
+          - Effect: Allow
+            Action: [dynamodb:PutItem, dynamodb:GetItem, ssm:GetParameter, sns:Publish, sqs:SendMessage]
+            Resource:
+              - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/mer-e2e-*
+              - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/mer-e2e-*
+              - !Sub arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:mer-e2e-*
+              - !Sub arn:${AWS::Partition}:sqs:${AWS::Region}:${AWS::AccountId}:mer-e2e-*
 
   Budget:
     Type: AWS::Budgets::Budget

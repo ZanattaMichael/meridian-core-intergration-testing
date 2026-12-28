@@ -1,0 +1,105 @@
+# Azure services: functions and workflows that are called, and the probe as
+# containers. Each case provisions, calls, checks the answers against what
+# Meridian worked out from the same data, plans again (no change), destroys.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: azure-services
+spec:
+  documents:
+    - ../../environments/azure/terraform-functions.yaml
+    - ../../environments/azure/terraform-containers.yaml
+    - ../../environments/azure/bicep-services.yaml
+  # What every case sends to the functions; the documents and the
+  # assertions read the same values.
+  set:
+    numbers: [2, 3, 5, 7, 11, 13]
+    text: meridian e2e
+  cases:
+    # Offline: no cloud, no tool. Runs on every pull request.
+    - name: "compile: every azure services document"
+      expect:
+        azure-terraform-functions:
+          outcome: compiled
+          files:
+            main.tf.json:
+              # Worked out by Meridian from the case's data.
+              contains:
+                - '"request_body": "{\"numbers\":[2,3,5,7,11,13],\"text\":\"meridian e2e\"}"'
+                - '"request_body": "{\"a\":2,\"b\":13,\"name\":\"meridian e2e\"}"'
+                - '"value": "41"'
+                - '"daily_quota_gb": 0.1'
+        azure-terraform-containers: {outcome: compiled}
+        azure-bicep-services: {outcome: compiled}
+      assert:
+        - contains(stages['azure-terraform-functions'].files['main.tf.json'], sha256(format('kv-%s-%s', 'test', substr(sha256('test'), 0, 12))))
+        - contains(stages['azure-terraform-containers'].files['main.tf.json'], 'ghcr.io/zanattamichael/meridian-probe')
+
+    - name: "services: functions"
+      run: lifecycle
+      select: cell=functions
+      phases:
+        verify: {drift: none}
+      timeout: 40m
+      expect:
+        azure-terraform-functions: {outcome: applied}
+      assert:
+        - stages['azure-terraform-functions'].outputs.compute_status == '200'
+        - expr: fromJson(stages['azure-terraform-functions'].outputs.compute_answer).sum == sum(data.numbers)
+          message: the function's sum must equal Meridian's
+        - fromJson(stages['azure-terraform-functions'].outputs.compute_answer).sum == toNumber(stages['azure-terraform-functions'].outputs.expected_sum)
+        - fromJson(stages['azure-terraform-functions'].outputs.compute_answer).product == 30030
+        - fromJson(stages['azure-terraform-functions'].outputs.compute_answer).min == min(data.numbers)
+        - fromJson(stages['azure-terraform-functions'].outputs.compute_answer).max == max(data.numbers)
+        - fromJson(stages['azure-terraform-functions'].outputs.compute_answer).count == length(data.numbers)
+        - fromJson(stages['azure-terraform-functions'].outputs.compute_answer).upper == upper(data.text)
+        - expr: fromJson(stages['azure-terraform-functions'].outputs.compute_answer).sha256 == sha256(data.text)
+          message: the function's SHA-256 must equal Meridian's sha256()
+        - expr: fromJson(stages['azure-terraform-functions'].outputs.compute_answer).secretResolved
+          message: the Key Vault reference must resolve through the managed identity
+        - fromJson(stages['azure-terraform-functions'].outputs.compute_answer).secretSha256 == stages['azure-terraform-functions'].outputs.expected_secret_sha256
+        - fromJson(stages['azure-terraform-functions'].outputs.flow_answer).sum == first(data.numbers) + last(data.numbers)
+        - fromJson(stages['azure-terraform-functions'].outputs.flow_answer).product == first(data.numbers) * last(data.numbers)
+        - fromJson(stages['azure-terraform-functions'].outputs.flow_answer).greeting == 'hello ' + upper(data.text)
+        - fromJson(stages['azure-terraform-functions'].outputs.flow_answer).length == length(data.text)
+        - stages['azure-terraform-functions'].outputs.topic_status == '200'
+        - stages['azure-terraform-functions'].outputs.workspace_id != ''
+        - stages['azure-terraform-functions'].outputs.insights_app_id != ''
+
+    - name: "services: containers"
+      run: lifecycle
+      select: cell=containers
+      phases:
+        verify: {drift: none}
+      timeout: 40m
+      expect:
+        azure-terraform-containers: {outcome: applied}
+      assert:
+        - stages['azure-terraform-containers'].outputs.report_status == '200'
+        - fromJson(stages['azure-terraform-containers'].outputs.report).schema == 'meridian-probe/v1'
+        - fromJson(stages['azure-terraform-containers'].outputs.report).status == 'pass'
+        - fromJson(stages['azure-terraform-containers'].outputs.report).summary.fail == 0
+        - fromJson(stages['azure-terraform-containers'].outputs.report).summary.error == 0
+        - fromJson(stages['azure-terraform-containers'].outputs.report).service.platform == 'azure-container-apps'
+        - expr: length(where(fromJson(stages['azure-terraform-containers'].outputs.report).cases, 'status', 'pass')) >= 3
+          message: web must pass at least its health, DNS and api dependency cases
+
+    - name: "services: bicep"
+      run: lifecycle
+      select: cell=bicep-services
+      phases:
+        verify: {drift: none}
+      timeout: 30m
+      expect:
+        azure-bicep-services: {outcome: applied}
+      assert:
+        - stages['azure-bicep-services'].outputs.workspace_customer_id =~ '^[0-9a-f-]{36}$'
+        - stages['azure-bicep-services'].outputs.identity_principal =~ '^[0-9a-f-]{36}$'
+        - startsWith(stages['azure-bicep-services'].outputs.topic_endpoint, 'https://')
+        - startsWith(stages['azure-bicep-services'].outputs.bus_endpoint, 'https://')
+        - expr: stages['azure-bicep-services'].outputs.bicep_upper == stages['azure-bicep-services'].outputs.meridian_upper
+          message: Bicep's toUpper() and Meridian's upper() must agree
+        - stages['azure-bicep-services'].outputs.bicep_base64 == stages['azure-bicep-services'].outputs.meridian_base64
+        - endsWith(base64Decode(stages['azure-bicep-services'].outputs.bicep_base64), '-bus')
+        - stages['azure-bicep-services'].outputs.bicep_length == stages['azure-bicep-services'].outputs.meridian_length
+        - length(stages['azure-bicep-services'].outputs.bicep_unique) == 13
