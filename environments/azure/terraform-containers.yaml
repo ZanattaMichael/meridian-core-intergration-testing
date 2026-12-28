@@ -7,9 +7,9 @@
 # - `web`: a second probe whose dependency case calls `api` inside the
 #   environment, ingress open to the job's own address only (E2E_RUNNER_CIDR).
 #
-# Terraform's http data source reads web's report from the job (retrying
-# through cold starts); the test checks every case passed, including web's
-# call to api and api's database round trip.
+# The test's verify.endpoints reads web's report from the job (waiting
+# through cold starts) and checks each case by name, including web's call to
+# api, which passes only when api's database round trip does.
 apiVersion: meridian/v1
 kind: Infrastructure
 metadata:
@@ -42,12 +42,6 @@ spec:
         features: {}
         resource_provider_registrations: none
         storage_use_azuread: true
-
-    - id: http
-      type: provider
-      params:
-        source: hashicorp/http
-        version: "~> 3.4"
 
     - id: random
       type: provider
@@ -154,16 +148,6 @@ spec:
                 - {name: PROBE_DNS_NAMES, value: "${api.name}"}
         tags: "${{ var.tags }}"
 
-    - id: report
-      type: data.http
-      params:
-        url: "https://${web.ingress[0].fqdn}/v1/report"
-        retry: {attempts: 20, min_delay_ms: 10000, max_delay_ms: 30000}
-
   outputs:
     - name: web_fqdn
       value: ${web.ingress[0].fqdn}
-    - name: report_status
-      value: ${report.status_code}
-    - name: report
-      value: ${report.response_body}

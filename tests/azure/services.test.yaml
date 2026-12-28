@@ -70,19 +70,24 @@ spec:
       run: lifecycle
       select: cell=containers
       phases:
-        verify: {drift: none}
+        verify:
+          drift: none
+          # Meridian reads web's report itself and checks each case by name;
+          # web's dependency case reads api's report over the environment's
+          # internal network.
+          endpoints:
+            - name: web
+              url: "https://${{ stages['azure-terraform-containers'].outputs.web_fqdn }}/v1/report"
+              require: [process, config, dns, dependencies]
+              wait: 5m
       timeout: 40m
       expect:
         azure-terraform-containers: {outcome: applied}
       assert:
-        - stages['azure-terraform-containers'].outputs.report_status == '200'
-        - fromJson(stages['azure-terraform-containers'].outputs.report).schema == 'meridian-probe/v1'
-        - fromJson(stages['azure-terraform-containers'].outputs.report).status == 'pass'
-        - fromJson(stages['azure-terraform-containers'].outputs.report).summary.fail == 0
-        - fromJson(stages['azure-terraform-containers'].outputs.report).summary.error == 0
-        - fromJson(stages['azure-terraform-containers'].outputs.report).service.platform == 'azure-container-apps'
-        - expr: length(where(fromJson(stages['azure-terraform-containers'].outputs.report).cases, 'status', 'pass')) >= 3
-          message: web must pass at least its health, DNS and api dependency cases
+        - endsWith(stages['azure-terraform-containers'].outputs.web_fqdn, '.azurecontainerapps.io')
+        - endpoints.web.schema == 'meridian-probe/v1'
+        - endpoints.web.service.platform == 'azure-container-apps'
+        - endpoints.web.cases.dependencies.status == 'pass'
 
     - name: "services: bicep"
       run: lifecycle

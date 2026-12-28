@@ -54,8 +54,12 @@ spec:
         location: ${resourceGroup().location}
         kind: web
         tags: "${{ var.tags }}"
+        # Every property Azure would otherwise fill in is written out, so a
+        # what-if after the deploy reports no change.
         properties:
           Application_Type: web
+          Flow_Type: Bluefield
+          Request_Source: rest
           WorkspaceResourceId: ${logs.id}
 
     - id: bus
@@ -71,8 +75,21 @@ spec:
       params:
         parent: ${bus}
         name: work
+        # Azure's defaults for a Basic queue, written out (see insights).
         properties:
           maxDeliveryCount: 5
+          lockDuration: PT1M
+          maxSizeInMegabytes: 1024
+          requiresDuplicateDetection: false
+          requiresSession: false
+          defaultMessageTimeToLive: P10675199DT2H48M5.4775807S
+          autoDeleteOnIdle: P10675199DT2H48M5.4775807S
+          deadLetteringOnMessageExpiration: false
+          duplicateDetectionHistoryTimeWindow: PT10M
+          enableBatchedOperations: true
+          enableExpress: false
+          enablePartitioning: false
+          status: Active
 
     - id: topic
       type: Microsoft.EventGrid/topics@2022-06-15
@@ -103,6 +120,8 @@ spec:
       params:
         parent: ${store}
         name: default
+        properties:
+          cors: {corsRules: []}
 
     - id: events_queue
       type: Microsoft.Storage/storageAccounts/queueServices/queues@2023-05-01
