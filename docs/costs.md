@@ -48,7 +48,9 @@ a month: inside every free allowance, and cents after it.
 
 | Guard | Where |
 |---|---|
-| Budget with alerts at 50%, 80%, 100% forecast | AWS (`cloud/aws/bootstrap.yaml`), Azure (`cloud/azure/bootstrap.sh`), Google Cloud (console, see [cloud setup](cloud-setup.md#google-cloud)) |
+| Budget with alerts at 50%, 80%, 100% forecast | AWS (`cloud/aws/bootstrap.yaml`), Google Cloud (console, see [cloud setup](cloud-setup.md#google-cloud)) |
+| Budget with alerts at 50% actual, 100% forecast; at 100% actual, deny new resources and empty the group | Azure (`cloud/azure/guardrails.sh`, see [spending guardrails](cloud-setup.md#spending-guardrails)) |
+| Only the suite's resource types and cheap SKUs | Azure policy on the group (`cloud/azure/guardrails.sh`) |
 | One region; free-tier instance types; no Elastic IPs or NAT; roles only inside a boundary | AWS role policy |
 | One resource group | Azure: Contributor on `meridian-e2e` only |
 | One project, listed APIs, listed roles | Google Cloud |

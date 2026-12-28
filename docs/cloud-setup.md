@@ -58,6 +58,7 @@ Use a subscription for nothing else if possible. In Azure Cloud Shell, as an Own
 ```sh
 git clone https://github.com/ZanattaMichael/meridian-core-intergration-testing
 meridian-core-intergration-testing/cloud/azure/bootstrap.sh <subscription-id> eastus you@example.com
+meridian-core-intergration-testing/cloud/azure/guardrails.sh <subscription-id> you@example.com
 ```
 
 | The script makes | Limits |
@@ -66,7 +67,36 @@ meridian-core-intergration-testing/cloud/azure/bootstrap.sh <subscription-id> ea
 | App registration `meridian-e2e` with one federated credential | subject `repo:ZanattaMichael@25074548/meridian-core-intergration-testing@1513319276:environment:cloud-e2e`; no client secret |
 | Contributor on the group | nothing outside it |
 | Providers registered: Network, Storage, Compute, Consumption; for the services tier Web, Logic, OperationalInsights, Insights, AlertsManagement, KeyVault, EventGrid, ServiceBus, App, ManagedIdentity | the identity cannot register them itself. An existing setup: run the script again, or `az provider register --namespace <each> --wait` |
-| Budget on the group | US$5 a month; add the alert email in the portal |
+
+### Spending guardrails
+
+Azure has no hard spending limit on pay-as-you-go subscriptions. `cloud/azure/guardrails.sh` comes
+close, on the test group only:
+
+```sh
+cloud/azure/guardrails.sh <subscription-id> you@example.com [budget] [guard-location]
+cloud/azure/guardrails.sh --what-if <subscription-id> you@example.com   # preview
+cloud/azure/guardrails.sh --resume <subscription-id>                   # after the stop fired
+```
+
+| Guardrail | What it does |
+|---|---|
+| Policy `meridian-e2e-allowed-types` | denies any resource type the suite does not create |
+| Policy `meridian-e2e-cheap-skus` | denies VMs other than `Standard_B1s`, storage other than `Standard_LRS`, App Service plans other than `Y1`, Service Bus other than Basic |
+| Budget `meridian-e2e-guard` | default 5 a month in the billing currency; email at 50% actual and 100% forecast |
+| Stop switch | at 100% actual, the Logic App `meridian-e2e-stop-switch` (group `meridian-e2e-guard`) assigns `meridian-e2e-budget-stop`, which denies anything new in `meridian-e2e`, then deploys an empty template to `meridian-e2e` in Complete mode, which deletes every resource in it. The group, its roles and its policies stay |
+
+- The switch's identity has Contributor and Resource Policy Contributor on `meridian-e2e` only, plus
+  read on policy definitions. It cannot change anything else.
+- Azure reports costs hours late, so spend can pass the budget before the switch fires. Deletes are
+  never denied: destroys and `sweep.yml` keep working while stopped.
+- The budget fires once a month. To resume in the same month, raise the budget or accept that the
+  switch will not fire again until the next month.
+- A new resource type or SKU in an Azure document: add it to the lists at the top of
+  `cloud/azure/guardrails/main.bicep` and run the script again, or the run is denied with
+  `RequestDisallowedByPolicy`.
+- Not covered: Container Apps sizes, Log Analytics ingestion (each workspace sets a 0.1 GB daily
+  cap), disk sizes, regions.
 
 ## Google Cloud
 
