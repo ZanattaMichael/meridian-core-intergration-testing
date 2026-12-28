@@ -13,6 +13,8 @@ spec:
 
     - name: "local: ansible host"
       run: lifecycle
+      set:
+        hostile: 'x; touch /tmp/meridian-pwned && $(touch /tmp/meridian-pwned) `touch /tmp/meridian-pwned` | touch /tmp/meridian-pwned'
       phases:
         verify:
           drift: none
@@ -23,6 +25,11 @@ spec:
               url: http://127.0.0.1:8080/v1/report
               require: [process, config, filesystem, dns, database]
               wait: 1m
+            # A hostile value: Meridian must hand it over as one argument,
+            # unexpanded, and no shell may run it (scripts/injection-report.sh).
+            - name: injection
+              command: [../../scripts/injection-report.sh, "${{ data.hostile }}"]
+              require: [one-argument, payload-intact, no-command-ran]
       timeout: 20m
       expect:
         host_ansible: {outcome: applied}

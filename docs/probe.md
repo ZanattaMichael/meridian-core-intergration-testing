@@ -107,6 +107,13 @@ Nothing is public, so Meridian asks from where the probe can be reached:
 | helm | `kubectl exec deploy/probe-api -- /meridian-probe report` | process, config, filesystem, dns, database |
 | cloud VMs (terraform + ansible) | `scripts/vm-report.sh HOST USER`: SSH with the run's key, through `ssh-proxy.sh` on AWS and Google Cloud | process, config, filesystem, dns |
 
+The Docker, Kubernetes and Ansible host cases also read an `injection` endpoint:
+`scripts/injection-report.sh` given `data.hostile`, a value in which `;`, `&&`, `$(...)`, backticks
+and `|` would each run `touch /tmp/meridian-pwned` if a shell read it. Its cases `one-argument`,
+`payload-intact` and `no-command-ran` are required beside every probe case, so the lab fails if
+Meridian ever passes a placed value through a shell. `payload-intact` is the one that cannot be
+raced: a shell would split or expand the value before the script starts.
+
 Packer and cloud-init are not lifecycle cases (they cannot destroy), so only their in-build and
 first-boot `check` proves them.
 

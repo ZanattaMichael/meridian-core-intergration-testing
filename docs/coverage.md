@@ -6,7 +6,8 @@ owner has set up the accounts ([cloud setup](cloud-setup.md)); until then those 
 notice.
 
 Where a target deploys the probe, Meridian also reads its report in verify and checks every
-case by name (**+ cases** below; [probe](probe.md#how-meridian-checks-each-case)).
+case by name (**+ cases** below; [probe](probe.md#how-meridian-checks-each-case)). Docker,
+Kubernetes and the Ansible host also require the command-injection cases.
 
 | Target | Live where | What it deploys | How it is proved | Status |
 |---|---|---|---|---|

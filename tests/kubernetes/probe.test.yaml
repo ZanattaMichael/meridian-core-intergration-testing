@@ -19,6 +19,8 @@ spec:
 
     - name: "local: kubernetes probe"
       run: lifecycle
+      set:
+        hostile: 'x; touch /tmp/meridian-pwned && $(touch /tmp/meridian-pwned) `touch /tmp/meridian-pwned` | touch /tmp/meridian-pwned'
       # The Secret's drift is a known failure (meridian-core issue 407), excused
       # for that one resource only by known-failures.json.
       phases:
@@ -32,6 +34,11 @@ spec:
             - name: probe-web
               command: [kubectl, --context, "${{ env('E2E_KUBE_CONTEXT', 'kind-meridian-e2e') }}", -n, "mer-${{ meridian.run.id }}", exec, deploy/probe-web, -c, probe, --, /meridian-probe, report, --url, "http://127.0.0.1:8080", --wait, "60"]
               require: [process, dependencies]
+            # A hostile value: Meridian must hand it over as one argument,
+            # unexpanded, and no shell may run it (scripts/injection-report.sh).
+            - name: injection
+              command: [../../scripts/injection-report.sh, "${{ data.hostile }}"]
+              require: [one-argument, payload-intact, no-command-ran]
       timeout: 15m
       expect:
         kubernetes-probe: {outcome: applied}
