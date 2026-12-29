@@ -214,6 +214,26 @@ jobs:
           CLOUD: ${{ matrix.cloud }}
         run: scripts/sweep.sh "$CLOUD"
 
+      # Building Meridian from a ref takes about 20 minutes of the hour an
+      # Azure sign-in lasts: sign in again just before the labs.
+      - name: Sign in again for the labs
+        if: steps.go.outputs.run == 'true'
+        uses: ./.github/actions/cloud-login
+        with:
+          cloud: ${{ matrix.cloud }}
+          aws-role-arn: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_REGION }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          azure-resource-group: ${{ secrets.AZURE_RESOURCE_GROUP }}
+          azure-location: ${{ secrets.AZURE_LOCATION }}
+          azure-services-location: ${{ secrets.AZURE_SERVICES_LOCATION }}
+          gcp-workload-identity-provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          gcp-service-account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          gcp-project-id: ${{ secrets.GCP_PROJECT_ID }}
+          gcp-region: ${{ secrets.GCP_REGION }}
+
       - name: Run the labs
         id: labs
         if: steps.go.outputs.run == 'true'
