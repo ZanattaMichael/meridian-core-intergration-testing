@@ -51,6 +51,27 @@ Every endpoint is private, or open to the job's own address only.
 Status: Azure waits on the owner registering the services' resource providers; AWS and Google
 Cloud wait on accounts. Every document compiles and passes `terraform validate` or `cfn-lint`.
 
+## Clusters tier
+
+A managed Kubernetes cluster and a deployment to it in one `meridian apply`
+(`tests/<cloud>/clusters.test.yaml`, `tier: clusters`, meridian-core issue 438). The
+`kubernetes` document names the cluster in `spec.endpoint` (`from: infrastructure`); Meridian
+reads its address and certificate authority from the cluster's apply and writes a kubeconfig
+with no token, whose user mints one as the job's own cloud identity. Nothing is copied.
+
+| Cloud | Document | Deploys | Checked |
+|---|---|---|---|
+| AWS | `terraform-cluster` | EKS (public API, one `t3.small` node, two public subnets), then a namespace and a ConfigMap through `aws eks get-token` | the ConfigMap read back from the cluster; a second plan with no change on both; destroy |
+| Google Cloud | `terraform-cluster` | zonal GKE (one `e2-small` node), then the same through `gke-gcloud-auth-plugin` | as AWS |
+
+Azure has no clusters cell: the test group's policy allows no `managedClusters`, and
+`kubelogin` in a job needs the federated token in a file (`AZURE_FEDERATED_TOKEN_FILE`).
+
+Status: on demand only (`tier: clusters`, never in `all`): clusters are billed by the hour.
+Before a first run, the AWS role needs EKS, the cluster and node IAM roles, and `t3.small`;
+the Google service account needs Kubernetes Engine admin and the Kubernetes Engine API. Both
+documents compile; neither has run live.
+
 ## Not yet tested live
 
 | What | Why | Next |

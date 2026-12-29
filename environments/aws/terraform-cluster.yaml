@@ -1,0 +1,117 @@
+# A managed Kubernetes cluster on AWS (EKS) through terraform, and a
+# kubernetes document deployed to it in the same run (meridian-core
+# decision 0091). The second document names the cluster in spec.endpoint:
+# Meridian reads its address and certificate authority from the first
+# document's apply and writes a kubeconfig with no token, whose user runs
+# `aws eks get-token` as the job's own AWS identity. Nothing is copied.
+#
+# Costs money while it is up: the EKS control plane is billed by the hour,
+# and one t3.small node. Run on demand only (tier `clusters`).
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: aws-terraform-cluster
+  labels:
+    cloud: aws
+    target: terraform
+    tier: clusters
+    cell: cluster
+spec:
+  target: terraform
+  settings:
+    cloud: aws
+  resources:
+    - id: aws
+      type: provider
+      params:
+        source: hashicorp/aws
+        version: "~> 6.0"
+        region: "${{ env('E2E_AWS_REGION', 'us-east-1') }}"
+        default_tags:
+          tags:
+            meridian-lab-run: "${{ meridian.run.id ?? 'test' }}"
+            meridian-lab-expires: "${{ toString(meridian.lab.expires ?? 0) }}"
+            suite: meridian-e2e
+
+    - id: net
+      type: network
+      params:
+        name: "mer-${{ meridian.run.id }}-net"
+        cidr: 10.64.0.0/16
+
+    # EKS wants two zones. The nodes join over the internet (no NAT, no
+    # VPC endpoints), so the subnets are public; no firewall lets anything in.
+    - id: nodes_a
+      type: subnet
+      params:
+        name: "mer-${{ meridian.run.id }}-a"
+        network: ${net}
+        cidr: 10.64.1.0/24
+        location: "${{ env('E2E_AWS_REGION', 'us-east-1') }}a"
+        public: true
+
+    - id: nodes_b
+      type: subnet
+      params:
+        name: "mer-${{ meridian.run.id }}-b"
+        network: ${net}
+        cidr: 10.64.2.0/24
+        location: "${{ env('E2E_AWS_REGION', 'us-east-1') }}b"
+        public: true
+
+    - id: k8s
+      type: kubernetesCluster
+      params:
+        name: "mer-${{ meridian.run.id }}"
+        subnet: ["${nodes_a}", "${nodes_b}"]
+        nodePools:
+          - {name: system, size: t3.small, count: 1}
+
+  outputs:
+    - name: cluster_name
+      value: ${k8s.name}
+---
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: aws-cluster-app
+  labels:
+    cloud: aws
+    target: kubernetes
+    tier: clusters
+    cell: cluster
+spec:
+  target: kubernetes
+  credentials:
+    - name: aws
+      type: aws
+      from: ambient
+  endpoint:
+    type: cluster
+    credential: aws
+    from: infrastructure
+    ref: aws-terraform-cluster
+    cluster: k8s
+  resources:
+    - id: settings
+      type: cluster
+      params:
+        namespace: "mer-${{ meridian.run.id }}"
+
+    - id: ns
+      type: v1/Namespace
+      params:
+        metadata:
+          name: "mer-${{ meridian.run.id }}"
+
+    - id: greeting
+      type: v1/ConfigMap
+      params:
+        data:
+          message: deployed by meridian
+      dependsOn:
+        - resource: ns
+
+  outputs:
+    - name: message
+      value: ${greeting.data.message}

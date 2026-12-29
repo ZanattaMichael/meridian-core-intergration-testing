@@ -1,0 +1,104 @@
+# A managed Kubernetes cluster on Google Cloud (GKE) through terraform, and
+# a kubernetes document deployed to it in the same run (meridian-core
+# decision 0091). The second document names the cluster in spec.endpoint:
+# Meridian reads its address and certificate authority from the first
+# document's apply and writes a kubeconfig with no token, whose user runs
+# `gke-gcloud-auth-plugin` with the job's Application Default Credentials.
+#
+# A zonal cluster's control plane is covered by the free tier's credit; one
+# e2-small node is billed while it is up. Run on demand only (tier `clusters`).
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: gcp-terraform-cluster
+  labels:
+    cloud: gcp
+    target: terraform
+    tier: clusters
+    cell: cluster
+spec:
+  target: terraform
+  settings:
+    cloud: gcp
+    location: "${{ env('E2E_GCP_REGION', 'us-central1') }}"
+  resources:
+    - id: google
+      type: provider
+      params:
+        source: hashicorp/google
+        version: "~> 6.0"
+        project: "${{ env('E2E_GCP_PROJECT', 'meridian-e2e') }}"
+        region: "${{ env('E2E_GCP_REGION', 'us-central1') }}"
+
+    - id: net
+      type: network
+      params:
+        name: "mer-${{ meridian.run.id }}-net"
+        cidr: 10.66.0.0/16
+
+    - id: nodes
+      type: subnet
+      params:
+        name: "mer-${{ meridian.run.id }}-nodes"
+        network: ${net}
+        cidr: 10.66.1.0/24
+
+    - id: k8s
+      type: kubernetesCluster
+      params:
+        name: "mer-${{ meridian.run.id }}"
+        location: "${{ env('E2E_GCP_REGION', 'us-central1') }}-a"
+        subnet: ${nodes}
+        nodePools:
+          - {name: system, size: e2-small, count: 1}
+        tags:
+          meridian-lab-run: "${{ meridian.run.id ?? 'test' }}"
+
+  outputs:
+    - name: cluster_name
+      value: ${k8s.name}
+---
+apiVersion: meridian/v1
+kind: Infrastructure
+metadata:
+  name: gcp-cluster-app
+  labels:
+    cloud: gcp
+    target: kubernetes
+    tier: clusters
+    cell: cluster
+spec:
+  target: kubernetes
+  credentials:
+    - name: gcp
+      type: gcp
+      from: ambient
+  endpoint:
+    type: cluster
+    credential: gcp
+    from: infrastructure
+    ref: gcp-terraform-cluster
+    cluster: k8s
+  resources:
+    - id: settings
+      type: cluster
+      params:
+        namespace: "mer-${{ meridian.run.id }}"
+
+    - id: ns
+      type: v1/Namespace
+      params:
+        metadata:
+          name: "mer-${{ meridian.run.id }}"
+
+    - id: greeting
+      type: v1/ConfigMap
+      params:
+        data:
+          message: deployed by meridian
+      dependsOn:
+        - resource: ns
+
+  outputs:
+    - name: message
+      value: ${greeting.data.message}

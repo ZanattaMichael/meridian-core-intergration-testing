@@ -1,0 +1,27 @@
+# AWS, clusters tier: one meridian apply makes a managed Kubernetes cluster
+# and deploys to it (meridian-core issue 438, decision 0091); a second plan
+# changes nothing; destroy removes both. On demand only: it costs money.
+apiVersion: meridian/v1
+kind: Test
+metadata:
+  name: aws-clusters
+spec:
+  documents: ../../environments/aws/terraform-cluster.yaml
+  cases:
+    # Offline: the cluster compiles; the app waits for the cluster's outputs.
+    - name: "compile: aws cluster and the app deployed to it"
+      expect:
+        aws-terraform-cluster: {outcome: compiled}
+        aws-cluster-app: {outcome: deferred}
+
+    - name: "clusters: terraform, then kubernetes on the new cluster"
+      run: lifecycle
+      select: cell=cluster
+      phases:
+        verify: {drift: none}
+      timeout: 45m
+      expect:
+        aws-terraform-cluster: {outcome: applied}
+        aws-cluster-app: {outcome: applied}
+      assert:
+        - stages['aws-cluster-app'].outputs.message == 'deployed by meridian'
