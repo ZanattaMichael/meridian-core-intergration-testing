@@ -76,6 +76,7 @@ spec:
         parent: ${bus}
         name: work
         # Azure's defaults for a Basic queue, written out (see insights).
+        # Basic refuses autoDeleteOnIdle and duplicate detection's window.
         properties:
           maxDeliveryCount: 5
           lockDuration: PT1M
@@ -83,9 +84,7 @@ spec:
           requiresDuplicateDetection: false
           requiresSession: false
           defaultMessageTimeToLive: P10675199DT2H48M5.4775807S
-          autoDeleteOnIdle: P10675199DT2H48M5.4775807S
           deadLetteringOnMessageExpiration: false
-          duplicateDetectionHistoryTimeWindow: PT10M
           enableBatchedOperations: true
           enableExpress: false
           enablePartitioning: false

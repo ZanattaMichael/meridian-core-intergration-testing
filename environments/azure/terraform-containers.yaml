@@ -87,6 +87,9 @@ spec:
           - {name: db-url, value: "host=localhost user=probe dbname=probe password=${db_password.result}"}
         ingress:
           external_enabled: false
+          # web calls api over plain HTTP inside the environment; without
+          # this, Container Apps answers it with a redirect to HTTPS.
+          allow_insecure_connections: true
           target_port: 8080
           transport: http
           traffic_weight:
@@ -146,6 +149,8 @@ spec:
                 - {name: PROBE_PLATFORM, value: azure-container-apps}
                 - {name: PROBE_DEPENDENCIES, value: "api=http://${api.name}/v1/report"}
                 - {name: PROBE_DNS_NAMES, value: "${api.name}"}
+                - {name: TIER, value: web}
+                - {name: PROBE_EXPECT_ENV_TIER, value: web}
         tags: "${{ var.tags }}"
 
   outputs:

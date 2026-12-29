@@ -66,6 +66,12 @@ spec:
         source: hashicorp/http
         version: "~> 3.4"
 
+    - id: time
+      type: provider
+      params:
+        source: hashicorp/time
+        version: "~> 0.12"
+
     - id: me
       type: data.azurerm_client_config
       params: {}
@@ -338,6 +344,18 @@ spec:
 
     # The calls, made from the job while Terraform applies. A cold start
     # answers 5xx for a while; retry covers it.
+    # The http data source retries only errors and 5xx; a function host
+    # that has not loaded its new function, or an Event Grid topic not yet
+    # taking events, answers 404 or 401 for a while. Wait that out first.
+    - id: settle
+      type: time_sleep
+      params:
+        create_duration: 90s
+      dependsOn:
+        - resource: fn_compute
+        - resource: topic_to_queue
+        - resource: flow_answer
+
     - id: call_compute
       type: data.http
       params:
@@ -347,7 +365,7 @@ spec:
         request_body: "${{ toJson({numbers: var.numbers, text: var.text}) }}"
         retry: {attempts: 12, min_delay_ms: 5000, max_delay_ms: 20000}
       dependsOn:
-        - resource: fn_compute
+        - resource: settle
         - resource: secret
 
     - id: call_flow
@@ -372,7 +390,7 @@ spec:
         request_body: "${{ toJson({specversion: '1.0', id: meridian.run.id ?? 'test', source: 'meridian-e2e', type: 'meridian.e2e.check', data: {numbers: var.numbers}}) }}"
         retry: {attempts: 6, min_delay_ms: 5000, max_delay_ms: 20000}
       dependsOn:
-        - resource: topic_to_queue
+        - resource: settle
 
   outputs:
     - name: function_host
