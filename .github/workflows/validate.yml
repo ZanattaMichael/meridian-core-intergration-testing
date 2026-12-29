@@ -68,6 +68,34 @@ jobs:
             tests+=("$t")
           done
           meridian test "${tests[@]}" --case compile --junit compile.xml
+      # A compiled document can still be one Terraform refuses (a missing
+      # argument, a null list item): validate catches that before a live run.
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_wrapper: false
+      - name: Terraform and OpenTofu validate what Meridian compiled
+        env:
+          HTTP: ${{ steps.http.outputs.ok }}
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/tf-plugins
+          # Names take the run id; any fixed one does offline.
+          MERIDIAN_RUN_ID: validate
+        run: |
+          set -euo pipefail
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+          for doc in $(grep -rlE '^  target: (terraform|opentofu)$' environments --include='*.yaml'); do
+            [ "$HTTP" != true ] && grep -q 'type: data.http' "$doc" && continue
+            tool=terraform; grep -qE '^  target: opentofu$' "$doc" && tool=tofu
+            out="$RUNNER_TEMP/validate/${doc//\//_}"
+            meridian compile "$doc" --out "$out" > /dev/null
+            for dir in "$out"/*/; do
+              echo "::group::$tool validate $doc"
+              (cd "$dir" && "$tool" init -backend=false -input=false > /dev/null && "$tool" validate -no-color)
+              echo "::endgroup::"
+            done
+          done
       - name: Every lab parses
         run: for lab in labs/*/*.lab.yaml; do meridian lab list "$lab"; done
       - if: always()

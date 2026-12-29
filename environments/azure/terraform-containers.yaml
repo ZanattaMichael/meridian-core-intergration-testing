@@ -153,7 +153,7 @@ spec:
               env:
                 - {name: PROBE_SERVICE_NAME, value: probe-web}
                 - {name: PROBE_PLATFORM, value: azure-container-apps}
-                - # Only api's database case: its other cases are not web's concern.
+                # Only api's database case: its other cases are not web's concern.
                 - {name: PROBE_DEPENDENCIES, value: "api=http://${api.name}/v1/cases/database"}
                 - {name: PROBE_DNS_NAMES, value: "${api.name}"}
                 - {name: TIER, value: web}

@@ -118,9 +118,8 @@ spec:
       type: Microsoft.Storage/storageAccounts/queueServices@2023-05-01
       params:
         parent: ${store}
+        # Left bare: Azure's own empty cors is no change (meridian-core#453).
         name: default
-        properties:
-          cors: {corsRules: []}
 
     - id: events_queue
       type: Microsoft.Storage/storageAccounts/queueServices/queues@2023-05-01
