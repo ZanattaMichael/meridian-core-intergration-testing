@@ -85,7 +85,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$TF_PLUGIN_CACHE_DIR"
-          for doc in $(grep -rlE '^  target: (terraform|opentofu)$' environments --include='*.yaml'); do
+          grep -rlE '^  target: (terraform|opentofu)$' environments --include='*.yaml' | while read -r doc; do
             [ "$HTTP" != true ] && grep -q 'type: data.http' "$doc" && continue
             tool=terraform; grep -qE '^  target: opentofu$' "$doc" && tool=tofu
             out="$RUNNER_TEMP/validate/${doc//\//_}"
