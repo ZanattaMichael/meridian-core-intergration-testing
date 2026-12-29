@@ -13,7 +13,8 @@ param budgetAmount int
 param budgetEmail string
 param budgetStartDate string
 
-var contributor = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b24988ac-6181-4ab4-b1e2-cae8f1e4df37')
+// Built-in role ids: https://learn.microsoft.com/azure/role-based-access-control/built-in-roles
+var contributor = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b24988ac-6180-42a0-ab88-20f7382dd24c')
 var resourcePolicyContributor = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '36243c78-bf99-498c-9df9-86d9f8d28608')
 
 resource allowedTypes 'Microsoft.Authorization/policyAssignments@2022-06-01' = {
