@@ -114,18 +114,15 @@ spec:
           minimumTlsVersion: TLS1_2
           allowBlobPublicAccess: false
 
-    - id: queues
-      type: Microsoft.Storage/storageAccounts/queueServices@2023-05-01
-      params:
-        parent: ${store}
-        # Left bare: Azure's own empty cors is no change (meridian-core#453).
-        name: default
-
+    # The queue names its parents itself: the template then holds no
+    # queueServices/default, which Azure makes on its own and what-if would
+    # report as changed on every plan.
     - id: events_queue
       type: Microsoft.Storage/storageAccounts/queueServices/queues@2023-05-01
       params:
-        parent: ${queues}
-        name: events
+        name: "mer${{ var.short }}bq/default/events"
+      dependsOn:
+        - resource: store
 
   outputs:
     - name: workspace_customer_id
