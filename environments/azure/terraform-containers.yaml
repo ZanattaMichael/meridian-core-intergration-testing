@@ -73,6 +73,10 @@ spec:
         resource_group_name: "${{ var.rg }}"
         location: "${{ var.location }}"
         log_analytics_workspace_id: ${logs.id}
+        # A new environment gets the Consumption workload profile anyway;
+        # written out, a plan after apply has nothing to change.
+        workload_profile:
+          - {name: Consumption, workload_profile_type: Consumption}
         tags: "${{ var.tags }}"
 
     - id: api
@@ -81,6 +85,7 @@ spec:
         name: "${{ var.prefix }}-api"
         resource_group_name: "${{ var.rg }}"
         container_app_environment_id: ${env.id}
+        workload_profile_name: Consumption
         revision_mode: Single
         secret:
           - {name: db-password, value: "${db_password.result}"}
@@ -127,6 +132,7 @@ spec:
         name: "${{ var.prefix }}-web"
         resource_group_name: "${{ var.rg }}"
         container_app_environment_id: ${env.id}
+        workload_profile_name: Consumption
         revision_mode: Single
         ingress:
           external_enabled: true
@@ -147,7 +153,8 @@ spec:
               env:
                 - {name: PROBE_SERVICE_NAME, value: probe-web}
                 - {name: PROBE_PLATFORM, value: azure-container-apps}
-                - {name: PROBE_DEPENDENCIES, value: "api=http://${api.name}/v1/report"}
+                - # Only api's database case: its other cases are not web's concern.
+                - {name: PROBE_DEPENDENCIES, value: "api=http://${api.name}/v1/cases/database"}
                 - {name: PROBE_DNS_NAMES, value: "${api.name}"}
                 - {name: TIER, value: web}
                 - {name: PROBE_EXPECT_ENV_TIER, value: web}

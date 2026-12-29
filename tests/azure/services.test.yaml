@@ -44,7 +44,7 @@ spec:
       expect:
         azure-terraform-functions: {outcome: applied}
       assert:
-        - stages['azure-terraform-functions'].outputs.compute_status == '200'
+        - stages['azure-terraform-functions'].outputs.compute_status == 200
         - expr: fromJson(stages['azure-terraform-functions'].outputs.compute_answer).sum == sum(data.numbers)
           message: the function's sum must equal Meridian's
         - fromJson(stages['azure-terraform-functions'].outputs.compute_answer).sum == toNumber(stages['azure-terraform-functions'].outputs.expected_sum)
@@ -62,7 +62,7 @@ spec:
         - fromJson(stages['azure-terraform-functions'].outputs.flow_answer).product == first(data.numbers) * last(data.numbers)
         - fromJson(stages['azure-terraform-functions'].outputs.flow_answer).greeting == 'hello ' + upper(data.text)
         - fromJson(stages['azure-terraform-functions'].outputs.flow_answer).length == length(data.text)
-        - stages['azure-terraform-functions'].outputs.topic_status == '200'
+        - stages['azure-terraform-functions'].outputs.topic_status == 200
         - stages['azure-terraform-functions'].outputs.workspace_id != ''
         - stages['azure-terraform-functions'].outputs.insights_app_id != ''
 
@@ -73,7 +73,7 @@ spec:
         verify:
           drift: none
           # Meridian reads web's report itself and checks each case by name;
-          # web's dependency case reads api's report over the environment's
+          # web's dependency case reads api's database case over the environment's
           # internal network.
           endpoints:
             - name: web
@@ -88,6 +88,8 @@ spec:
         - endpoints.web.schema == 'meridian-probe/v1'
         - endpoints.web.service.platform == 'azure-container-apps'
         - endpoints.web.cases.dependencies.status == 'pass'
+        # What api answered web: its HTTP status, or the error.
+        - (endpoints.web.cases.dependencies.details.services[0].httpStatus ?? endpoints.web.cases.dependencies.details.services[0].error) == 200
 
     - name: "services: bicep"
       run: lifecycle
