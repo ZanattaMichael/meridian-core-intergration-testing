@@ -1,0 +1,10 @@
+# GCP clusters: a managed Kubernetes cluster and a deployment to it, in one
+# apply. Billed while up, so one cell and a short expiry. On demand only.
+apiVersion: meridian/v1
+kind: Lab
+metadata:
+  name: gcp-clusters
+spec:
+  environments: [../../tests/gcp/clusters.test.yaml]
+  concurrency: 1
+  expiry: 2h

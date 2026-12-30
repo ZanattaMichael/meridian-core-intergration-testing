@@ -39,6 +39,8 @@ each cloud's page before relying on them.
 | AWS `t3.micro` Windows (about $0.021/hour once credits or free hours run out) + 30 GB gp3 | DSC on a Windows VM, weekly | free-tier eligible; up for about 20 to 30 minutes a run (Windows boots slowly on 1 GB), so about $0.01 a week after the free tier |
 | A Windows VM on Google Cloud (licence $0.046/vCPU-hour) | not used | AWS is free-tier eligible |
 | AWS Fargate task (0.5 vCPU, 1 GB) + its public IPv4 | the services tier's probe containers pull from the internet | up for about 5 minutes a run: under a cent |
+| EKS control plane ($0.10/hour) + one `t3.small` node | the clusters tier, on demand only | about 20 to 30 minutes a run (EKS takes 10 to 15 to create): about $0.10 a run |
+| GKE zonal cluster (control plane covered by the $74.40 monthly free-tier credit) + one `e2-small` node | the clusters tier, on demand only | about 15 minutes a run: about a cent |
 | Artifact Registry storage over 0.5 GB | the probe and PostgreSQL images, cached per run | about 100 MB, deleted with the repository |
 
 A compute run keeps each VM up for about 5 to 10 minutes. Five VM cells weekly is under 4 VM-hours

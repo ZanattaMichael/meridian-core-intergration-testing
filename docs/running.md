@@ -19,7 +19,7 @@ Actions → **end-to-end** → Run workflow:
 |---|---|
 | `meridian` | `latest`, `nightly`, a version (`0.2.0`), or `ref:<branch, tag or sha>` to build meridian-core from source |
 | `clouds` | any of `local,aws,azure,gcp` |
-| `tier` | `free`, `compute`, `windows` (DSC on a Windows VM, AWS), `services` (functions, workflows and the probe as containers) or `all` |
+| `tier` | `free`, `compute`, `windows` (DSC on a Windows VM, AWS), `services` (functions, workflows and the probe as containers), `all`, or `clusters` (a managed Kubernetes cluster and a deployment to it on AWS and Google Cloud; billed by the hour, so never part of `all`) |
 
 Results: the job summary holds each lab's report; the `e2e-<cloud>` artifact holds JUnit, the
 `lab run` JSON and `results.json`; `e2e-local` also holds every pod's log.

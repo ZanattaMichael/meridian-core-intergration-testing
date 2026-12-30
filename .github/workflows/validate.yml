@@ -33,8 +33,28 @@ jobs:
       - uses: ./.github/actions/setup-meridian
         with:
           meridian: ${{ matrix.meridian }}
+      # The clusters documents deploy to a cluster another document makes
+      # (spec.endpoint from: infrastructure), which meridian-core takes from
+      # #438 on. A Meridian without it skips them.
+      - name: Does this Meridian deploy to a cluster from infrastructure?
+        id: cluster
+        run: |
+          if meridian lint environments/aws/terraform-cluster.yaml >/dev/null 2>&1; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::$(meridian --version) has no cluster hand-off (meridian-core#438): the clusters documents are skipped"
+          fi
       - name: Format
-        run: meridian fmt --check environments
+        env:
+          CLUSTER: ${{ steps.cluster.outputs.ok }}
+        run: |
+          if [ "$CLUSTER" = true ]; then
+            meridian fmt --check environments
+          else
+            mapfile -t docs < <(find environments -name '*.yaml' ! -name 'terraform-cluster.yaml' | sort)
+            meridian fmt --check "${docs[@]}"
+          fi
       # The services documents call endpoints through Terraform's data.http,
       # which meridian-core takes from #423 on. A Meridian without it skips them.
       - name: Does this Meridian take data.http?
@@ -51,20 +71,25 @@ jobs:
       - name: Lint
         env:
           HTTP: ${{ steps.http.outputs.ok }}
+          CLUSTER: ${{ steps.cluster.outputs.ok }}
         run: |
-          if [ "$HTTP" = true ]; then
-            meridian lint environments
-          else
-            mapfile -t docs < <(grep -rL 'type: data.http' environments --include='*.yaml')
-            meridian lint "${docs[@]}"
-          fi
+          mapfile -t docs < <(find environments -name '*.yaml' | sort)
+          keep=()
+          for d in "${docs[@]}"; do
+            [ "$HTTP" != true ] && grep -q 'type: data.http' "$d" && continue
+            [ "$CLUSTER" != true ] && [[ "$d" == */terraform-cluster.yaml ]] && continue
+            keep+=("$d")
+          done
+          meridian lint "${keep[@]}"
       - name: Compile every environment, offline
         env:
           HTTP: ${{ steps.http.outputs.ok }}
+          CLUSTER: ${{ steps.cluster.outputs.ok }}
         run: |
           tests=()
           for t in tests/*/*.test.yaml; do
             [ "$HTTP" != true ] && [[ "$t" == */services.test.yaml ]] && continue
+            [ "$CLUSTER" != true ] && [[ "$t" == */clusters.test.yaml ]] && continue
             tests+=("$t")
           done
           meridian test "${tests[@]}" --case compile --junit compile.xml
@@ -79,6 +104,7 @@ jobs:
       - name: Terraform and OpenTofu validate what Meridian compiled
         env:
           HTTP: ${{ steps.http.outputs.ok }}
+          CLUSTER: ${{ steps.cluster.outputs.ok }}
           TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/tf-plugins
           # Names take the run id; any fixed one does offline.
           MERIDIAN_RUN_ID: validate
@@ -87,6 +113,7 @@ jobs:
           mkdir -p "$TF_PLUGIN_CACHE_DIR"
           grep -rlE '^  target: (terraform|opentofu)$' environments --include='*.yaml' | while read -r doc; do
             [ "$HTTP" != true ] && grep -q 'type: data.http' "$doc" && continue
+            [ "$CLUSTER" != true ] && [[ "$doc" == */terraform-cluster.yaml ]] && continue
             tool=terraform; grep -qE '^  target: opentofu$' "$doc" && tool=tofu
             out="$RUNNER_TEMP/validate/${doc//\//_}"
             meridian compile "$doc" --out "$out" > /dev/null
@@ -97,7 +124,13 @@ jobs:
             done
           done
       - name: Every lab parses
-        run: for lab in labs/*/*.lab.yaml; do meridian lab list "$lab"; done
+        env:
+          CLUSTER: ${{ steps.cluster.outputs.ok }}
+        run: |
+          for lab in labs/*/*.lab.yaml; do
+            [ "$CLUSTER" != true ] && [[ "$lab" == labs/clusters/* ]] && continue
+            meridian lab list "$lab"
+          done
       - if: always()
         uses: actions/upload-artifact@v7
         with:
